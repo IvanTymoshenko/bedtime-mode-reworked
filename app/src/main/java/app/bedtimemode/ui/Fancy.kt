@@ -154,7 +154,6 @@ fun FancyScreen(showUpdate: Boolean = false, onUpdateShown: () -> Unit = {}) {
     var showHistory by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var sessionDetail by remember { mutableStateOf<SessionRecord?>(null) }
-    var updateKey by remember { mutableIntStateOf(0) }
     val changed: () -> Unit = { Bedtime.sync(ctx, "settings") }
     // A new schedule replaces any manual on/off that was based on the old one.
     val scheduleChanged: () -> Unit = { prefs.clearOverride(); changed() }
@@ -193,7 +192,7 @@ fun FancyScreen(showUpdate: Boolean = false, onUpdateShown: () -> Unit = {}) {
                 }
             }
             val rest: @Composable () -> Unit = {
-                UpdateCard(forceCheck = showUpdate, onShown = onUpdateShown, refreshKey = updateKey)
+                UpdatePrompt(forceCheck = showUpdate, onShown = onUpdateShown)
                 if (!setupOk) SetupNeededTile { showSettings = true }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     HeldTile(s, ctx, Modifier.weight(1f)) { showHeld = true }
@@ -247,7 +246,7 @@ fun FancyScreen(showUpdate: Boolean = false, onUpdateShown: () -> Unit = {}) {
         }
     }
 
-    if (showSettings) FancySettings(s, prefs, onChecked = { updateKey++ }, onApps = { showApps = true }) { showSettings = false }
+    if (showSettings) FancySettings(s, prefs, onApps = { showApps = true }) { showSettings = false }
     if (showHeld) HeldLogDialog(onDismiss = { showHeld = false })
     if (showHistory) HistoryDialog(s.history, onSession = { sessionDetail = it }, onDismiss = { showHistory = false })
     sessionDetail?.let { SessionDetailDialog(it, onDismiss = { sessionDetail = null }) }
@@ -454,10 +453,10 @@ private fun HeroTile(s: UiState, p: Prefs, onToggle: () -> Unit, onCommit: () ->
                         dragging == false -> Triple("Wake up", Format.minute(dragEnd), "drag to change")
                         st.active && st.endsAt == Bedtime.FOREVER -> Triple("Bedtime is on", "On", "until you turn it off")
                         st.active && st.endsAt != null -> Triple("Sleeping until", Format.time(st.endsAt), "${duration(st.endsAt - now)} left")
-                        st.nextChangeAt != null -> Triple(
+                        st.nextStartAt != null -> Triple(
                             if (st.manual) "Paused · next bedtime" else "Next bedtime",
-                            Format.time(st.nextChangeAt),
-                            if (st.nextChangeAt - now < 24 * 3_600_000L) "in ${duration(st.nextChangeAt - now)}" else Format.dayTime(st.nextChangeAt),
+                            Format.time(st.nextStartAt),
+                            if (st.nextStartAt - now < 24 * 3_600_000L) "in ${duration(st.nextStartAt - now)}" else Format.dayTime(st.nextStartAt),
                         )
                         else -> Triple("Schedule is off", "Off", "turn it on in settings")
                     }
@@ -611,7 +610,7 @@ internal fun AccentPicker(selected: String, onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun FancySettings(s: UiState, p: Prefs, onChecked: () -> Unit, onApps: () -> Unit, onDismiss: () -> Unit) {
+private fun FancySettings(s: UiState, p: Prefs, onApps: () -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val changed: () -> Unit = { Bedtime.sync(ctx, "settings") }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -628,6 +627,7 @@ private fun FancySettings(s: UiState, p: Prefs, onChecked: () -> Unit, onApps: (
                         SwitchRow("Turn on automatically", "Uses your bedtime and wake-up times", s.scheduleEnabled) {
                             p.scheduleEnabled = it; p.clearOverride(); changed()
                         }
+                        EndOnAlarmRow(s, p, changed)
                         TextButton(onClick = { Setup.requestAddTile(ctx) }) { Text("Add to Quick Settings") }
                     }
                     SoundCard(s, p, ctx, changed)
@@ -637,7 +637,7 @@ private fun FancySettings(s: UiState, p: Prefs, onChecked: () -> Unit, onApps: (
                     HideCard(s, p, ctx, changed, onApps)
                     NoticeCard(s, p, changed)
                     if (setupOk(s)) PermissionsCard(s, ctx)
-                    AboutCard(onChecked = onChecked)
+                    AboutCard()
                 }
                 // Room under the last card in every column so it clears the gesture bar.
                 val end: @Composable () -> Unit = { Spacer(Modifier.height(48.dp)) }

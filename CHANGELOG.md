@@ -1,5 +1,13 @@
 # Changelog — Bedtime Mode Reworked
 
+## 1.2.0
+- New: "End when an alarm rings" (under Schedule). Bedtime turns off the moment any alarm starts ringing, however it was turned on. Handy if you wake up at different times: set the wake-up time to the latest you'd get up, and your alarm ends it earlier. Off by default
+- The setting shows your next alarm, so you can see when bedtime will end
+- Works with any clock app, including ColorOS Clock. No extra permissions
+- Updates now show as a pop-up when you open the app (instead of a card on the main screen). Tap "Later" to stay on your version; the pop-up and the "update available" notification then remind you once a week
+- Settings → About shows an "Update to …" button while an update is waiting
+- Fixed: after "Turn off for tonight", the app and the Quick Settings tile showed the next bedtime as tomorrow morning's wake-up time instead of tomorrow evening's bedtime
+
 ## 1.1.3
 - New: black & white screen during bedtime (Android 15+). Choose separately for scheduled bedtime and for turning it on by hand (Settings → Black & white screen). No extra permissions needed
 - Fixed: on unfolded foldables, Settings in the Fancy look couldn't scroll to the bottom of the left column

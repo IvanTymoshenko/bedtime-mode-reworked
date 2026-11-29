@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.bedtimemode.BedtimeListenerService
 import app.bedtimemode.Dnd
+import app.bedtimemode.Format
 import app.bedtimemode.Prefs
 import app.bedtimemode.Setup
 
@@ -93,6 +94,19 @@ internal fun SoundCard(s: UiState, p: Prefs, ctx: Context, changed: () -> Unit) 
         SwitchRow("Let calls through", "Starred contacts, or anyone who calls twice", s.allowCalls) {
             p.allowCalls = it; Dnd.refreshRule(ctx); changed()
         }
+    }
+}
+
+/** Ends bedtime when any alarm starts ringing; the wake-up time stays as the latest end. */
+@Composable
+internal fun EndOnAlarmRow(s: UiState, p: Prefs, changed: () -> Unit) {
+    val sub = when {
+        !s.endOnAlarm -> "Otherwise it ends at wake-up time"
+        s.nextAlarm != null -> "Next alarm: ${Format.dayTime(s.nextAlarm)}"
+        else -> "No alarm set, so it ends at wake-up time"
+    }
+    SwitchRow("End when an alarm rings", sub, s.endOnAlarm) {
+        p.endOnAlarm = it; changed()
     }
 }
 

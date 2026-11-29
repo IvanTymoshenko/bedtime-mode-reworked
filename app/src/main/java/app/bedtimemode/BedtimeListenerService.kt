@@ -3,6 +3,10 @@ package app.bedtimemode
 import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
+import android.os.Handler
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -57,8 +61,45 @@ class BedtimeListenerService : NotificationListenerService() {
         }
     }
 
+    /**
+     * ColorOS's Clock posts no notification while ringing (it shows its own pop-up card), so we
+     * also watch for anything starting to play with alarm usage. The list is anonymous (no
+     * package), which is fine: "any alarm" is what ends bedtime.
+     */
+    private var alarmPlaying = false
+    private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
+            val playing = configs.any { it.isRingingAlarm() }
+            if (playing && !alarmPlaying) onAlarmRinging("alarm sound")
+            alarmPlaying = playing
+        }
+    }
+
+    /**
+     * The list also holds idle/paused players, so only count alarm-usage players that are
+     * playing. The state getter is a system API, but toString() carries "state:started";
+     * if a future Android drops that, fall back to counting any alarm-usage player.
+     */
+    private fun AudioPlaybackConfiguration.isRingingAlarm(): Boolean {
+        if (audioAttributes.usage != AudioAttributes.USAGE_ALARM) return false
+        val text = toString()
+        return "state:" !in text || "state:started" in text
+    }
+
+    private fun onAlarmRinging(source: String) {
+        val p = Prefs(this)
+        if (!p.endOnAlarm || !Bedtime.evaluate(p).active) return
+        Log.i(TAG, "alarm ringing ($source); ending bedtime")
+        // We may be inside Bedtime.sync(); end the session after it finishes.
+        Handler(mainLooper).post { Bedtime.stopNow(this) }
+    }
+
     override fun onListenerConnected() {
         instance = this
+        getSystemService(AudioManager::class.java).run {
+            alarmPlaying = activePlaybackConfigurations.any { it.isRingingAlarm() }
+            registerAudioPlaybackCallback(playbackCallback, Handler(mainLooper))
+        }
         Log.i(TAG, "listener connected")
         val p = Prefs(this)
         if (Bedtime.evaluate(p).active != p.appliedActive) Bedtime.sync(this, "listener-connected")
@@ -67,12 +108,14 @@ class BedtimeListenerService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         instance = null
+        runCatching { getSystemService(AudioManager::class.java).unregisterAudioPlaybackCallback(playbackCallback) }
         Log.w(TAG, "listener disconnected; requesting rebind")
         runCatching { requestRebind(component(this)) }
     }
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        runCatching { getSystemService(AudioManager::class.java).unregisterAudioPlaybackCallback(playbackCallback) }
         super.onDestroy()
     }
 
@@ -82,6 +125,10 @@ class BedtimeListenerService : NotificationListenerService() {
         val st = Bedtime.evaluate(p)
         // Self-heal if an alarm was missed (e.g. the app got killed by the OEM).
         if (st.active != p.appliedActive) Bedtime.sync(this, "listener-drift")
+        if (st.active && p.endOnAlarm && isRingingAlarm(sbn)) {
+            onAlarmRinging("notification from ${sbn.packageName}")
+            return
+        }
         if (st.active && st.endsAt != null) {
             if (hold(sbn, st.endsAt, p)) StatusNotification.update(this, st, p)
         } else {
@@ -104,6 +151,10 @@ class BedtimeListenerService : NotificationListenerService() {
         val endsAt = st.endsAt
         if (!st.active || endsAt == null) return
         val all = runCatching { activeNotifications }.getOrNull() ?: return
+        if (p.endOnAlarm && (alarmPlaying || all.any { isRingingAlarm(it) })) {
+            onAlarmRinging("already ringing")
+            return
+        }
         var any = false
         for (sbn in all) {
             if (!p.hideExisting && sbn.postTime < p.sessionStartedAt && sbn.key !in p.heldKeys) continue
@@ -124,6 +175,17 @@ class BedtimeListenerService : NotificationListenerService() {
             n.category == Notification.CATEGORY_ALARM -> false
             else -> true
         }
+    }
+
+    /**
+     * An alarm that is ringing right now: category ALARM plus a full-screen ringing screen or an
+     * ongoing flag. "Upcoming alarm" / "snoozed" reminders have neither, so they don't count.
+     */
+    private fun isRingingAlarm(sbn: StatusBarNotification): Boolean {
+        val n = sbn.notification
+        return sbn.packageName != packageName &&
+            n.category == Notification.CATEGORY_ALARM &&
+            (n.fullScreenIntent != null || sbn.isOngoing)
     }
 
     private val systemCache = HashMap<String, Boolean>()

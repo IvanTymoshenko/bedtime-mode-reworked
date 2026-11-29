@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.bedtimemode.Alarms
 import app.bedtimemode.Bedtime
 import app.bedtimemode.BedtimeListenerService
 import app.bedtimemode.Dnd
@@ -69,6 +70,8 @@ internal data class UiState(
     val days: Set<DayOfWeek>,
     val useDnd: Boolean,
     val allowCalls: Boolean,
+    val endOnAlarm: Boolean,
+    val nextAlarm: Long?,
     val greyOnSchedule: Boolean,
     val greyOnManual: Boolean,
     val hideExisting: Boolean,
@@ -90,6 +93,8 @@ internal fun readState(ctx: Context, p: Prefs) = UiState(
     days = p.days,
     useDnd = p.useDnd,
     allowCalls = p.allowCalls,
+    endOnAlarm = p.endOnAlarm,
+    nextAlarm = Alarms.nextUserAlarm(ctx),
     greyOnSchedule = p.greyOnSchedule,
     greyOnManual = p.greyOnManual,
     hideExisting = p.hideExisting,
@@ -120,7 +125,6 @@ fun MainScreen(showUpdate: Boolean = false, onUpdateShown: () -> Unit = {}) {
     var showHeld by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var sessionDetail by remember { mutableStateOf<SessionRecord?>(null) }
-    var updateKey by remember { mutableIntStateOf(0) }
 
     val s = rememberUiState(prefs)
     val changed: () -> Unit = { Bedtime.sync(ctx, "settings") }
@@ -133,7 +137,7 @@ fun MainScreen(showUpdate: Boolean = false, onUpdateShown: () -> Unit = {}) {
     }) { pad ->
         BoxWithConstraints(Modifier.padding(pad).fillMaxSize()) {
             val status: @Composable () -> Unit = {
-                UpdateCard(forceCheck = showUpdate, onShown = onUpdateShown, refreshKey = updateKey)
+                UpdatePrompt(forceCheck = showUpdate, onShown = onUpdateShown)
                 StatusCard(s, ctx, onToggle = { Bedtime.toggle(ctx) })
                 HistoryCard(s, ctx, onShowHeld = { showHeld = true }, onShowAll = { showHistory = true }, onSession = { sessionDetail = it })
             }
@@ -143,7 +147,7 @@ fun MainScreen(showUpdate: Boolean = false, onUpdateShown: () -> Unit = {}) {
                 SettingsSections(s, prefs, ctx, changed, onApps = { showApps = true })
                 LookCard(s, prefs, fancy = false)
                 if (setupOk(s)) PermissionsCard(s, ctx)
-                AboutCard(onChecked = { updateKey++ })
+                AboutCard()
                 Text(
                     "Hidden notifications come back to the shade as soon as bedtime ends or you turn it off.",
                     style = MaterialTheme.typography.bodySmall,
@@ -232,8 +236,8 @@ private fun StatusCard(s: UiState, ctx: Context, onToggle: () -> Unit) {
                     "Turned on manually — stays on until you turn it off · ${s.heldApps.values.sum()} hidden so far"
                 st.active && st.endsAt != null ->
                     "Notifications hidden until ${Format.time(st.endsAt)} · ${s.heldApps.values.sum()} hidden so far"
-                st.nextChangeAt != null ->
-                    (if (st.manual) "Paused. " else "") + "Next bedtime: ${Format.dayTime(st.nextChangeAt)}"
+                st.nextStartAt != null ->
+                    (if (st.manual) "Paused. " else "") + "Next bedtime: ${Format.dayTime(st.nextStartAt)}"
                 else -> "No upcoming bedtime scheduled"
             }
             Text(detail, style = MaterialTheme.typography.bodyMedium)
@@ -273,6 +277,7 @@ private fun ScheduleCard(s: UiState, ctx: Context, p: Prefs, settingsChanged: ()
                 )
             }
         }
+        EndOnAlarmRow(s, p, settingsChanged)
     }
 }
 

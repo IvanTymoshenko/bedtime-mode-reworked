@@ -96,7 +96,13 @@ object Updater {
             return r
         }
         p.availableUpdateJson = null
+        clearNotification(ctx)
         return null
+    }
+
+    /** Remove the "update available" notification (shown in the app now, or already updated). */
+    fun clearNotification(ctx: Context) {
+        ctx.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
     }
 
     fun cached(ctx: Context): Release? {
@@ -119,16 +125,24 @@ object Updater {
         }
     }
 
+    /** How long one reminder (notification, or "Later" on the pop-up) keeps a version quiet. */
+    const val REMIND_EVERY = 7L * 24 * 60 * 60_000
+
     /**
-     * Post the "update available" notification once per version — but never during bedtime
+     * Post the "update available" notification for a new version, then again once a week while
+     * it isn't installed. "Later" on the pop-up also counts as a reminder. Never during bedtime
      * (it would be hidden); the next sync after bedtime ends posts it instead.
      */
     fun notifyIfPending(ctx: Context) {
         val p = Prefs(ctx)
         val r = cached(ctx) ?: return
-        if (p.notifiedVersion == r.version) return
+        val now = System.currentTimeMillis()
+        val lastNotified = if (p.notifiedVersion == r.version) p.notifiedAt else 0L
+        val lastLater = if (p.updateLaterVersion == r.version) p.updateLaterAt else 0L
+        if (now - maxOf(lastNotified, lastLater) < REMIND_EVERY) return
         if (Bedtime.evaluate(p).active) return
         p.notifiedVersion = r.version
+        p.notifiedAt = now
         notifyUpdate(ctx, r)
     }
 

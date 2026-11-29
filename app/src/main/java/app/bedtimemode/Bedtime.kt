@@ -22,6 +22,9 @@ data class Status(
     /** Next moment the state may flip (end of session, or next start). */
     val nextChangeAt: Long?,
     val manual: Boolean,
+    /** When bedtime next turns on by schedule (only when off). After "Turn off for tonight"
+     *  this is tomorrow's start, not the end of the pause. */
+    val nextStartAt: Long? = null,
 )
 
 /**
@@ -39,7 +42,10 @@ object Bedtime {
         if (until > now) {
             when (p.overrideMode) {
                 OverrideMode.ON -> return Status(true, until, until.takeIf { it != FOREVER }, manual = true)
-                OverrideMode.OFF -> return Status(false, null, until, manual = true)
+                OverrideMode.OFF -> {
+                    val next = Schedule.nextStart(config(p), zoned(until))?.toInstant()?.toEpochMilli()
+                    return Status(false, null, until, manual = true, nextStartAt = next)
+                }
                 OverrideMode.NONE -> Unit
             }
         }
@@ -50,7 +56,7 @@ object Bedtime {
             return Status(true, e, e, manual = false)
         }
         val next = Schedule.nextStart(cfg, nowZ)?.toInstant()?.toEpochMilli()
-        return Status(false, null, next, manual = false)
+        return Status(false, null, next, manual = false, nextStartAt = next)
     }
 
     /** Manual "until you turn it off" marker for [Prefs.overrideUntil]. */
@@ -141,6 +147,16 @@ object Alarms {
         ctx, 0, Intent(ctx, AlarmReceiver::class.java),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
+
+    /**
+     * The phone's next alarm (any clock app), for display. Our own final-stretch setAlarmClock
+     * also shows up here for up to 90 s before a boundary; skip that one.
+     */
+    fun nextUserAlarm(ctx: Context): Long? {
+        val info = ctx.getSystemService(AlarmManager::class.java).nextAlarmClock ?: return null
+        if (info.showIntent?.creatorPackage == ctx.packageName) return null
+        return info.triggerTime
+    }
 
     fun canExact(ctx: Context): Boolean {
         val am = ctx.getSystemService(AlarmManager::class.java)

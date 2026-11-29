@@ -42,6 +42,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("allow_calls", true)
         set(v) = sp.edit { putBoolean("allow_calls", v) }
 
+    /** End the session as soon as an alarm starts ringing (any clock app). */
+    var endOnAlarm: Boolean
+        get() = sp.getBoolean("end_on_alarm", false)
+        set(v) = sp.edit { putBoolean("end_on_alarm", v) }
+
     /** Black & white screen during sessions started by the schedule. */
     var greyOnSchedule: Boolean
         get() = sp.getBoolean("grey_on_schedule", false)
@@ -144,9 +149,22 @@ class Prefs(context: Context) {
         get() = sp.getString("available_update", null)
         set(v) = sp.edit { putString("available_update", v) }
 
+    /** "Later" on the update pop-up: which version, and when (it stays quiet for a week). */
+    var updateLaterVersion: String?
+        get() = sp.getString("update_later_version", null)
+        set(v) = sp.edit { putString("update_later_version", v) }
+
+    var updateLaterAt: Long
+        get() = sp.getLong("update_later_at", 0L)
+        set(v) = sp.edit { putLong("update_later_at", v) }
+
     var notifiedVersion: String?
         get() = sp.getString("notified_version", null)
         set(v) = sp.edit { putString("notified_version", v) }
+
+    var notifiedAt: Long
+        get() = sp.getLong("notified_at", 0L)
+        set(v) = sp.edit { putLong("notified_at", v) }
 
     var zenRuleId: String?
         get() = sp.getString("zen_rule_id", null)

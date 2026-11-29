@@ -13,7 +13,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.bedtimemode.BuildConfig
+import app.bedtimemode.Prefs
 import app.bedtimemode.Release
 import app.bedtimemode.Updater
 import kotlinx.coroutines.Dispatchers
@@ -97,32 +97,63 @@ private fun UpdateButton(r: Release, st: UpdateState) {
 private fun openUrl(ctx: android.content.Context, url: String) =
     ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
-/** Shows "Update available" with the release notes at the top of the main screen. */
+/** The update pop-up: notes, Update now, Details, Later. Shared by the open-time prompt and Settings. */
 @Composable
-fun UpdateCard(forceCheck: Boolean, onShown: () -> Unit, refreshKey: Int = 0) {
+private fun UpdateDialog(r: Release, onLater: () -> Unit) {
     val ctx = LocalContext.current
-    var release by remember(refreshKey) { mutableStateOf<Release?>(Updater.cached(ctx)) }
     val st = rememberUpdateState()
+    AlertDialog(
+        onDismissRequest = { if (st.progress == null) onLater() },
+        title = { Text("Update available: ${r.version}") },
+        text = {
+            Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                UpdateBody(r, st)
+                Text(
+                    "Want to stay on this version? Tap Later. You can update any time from Settings → Check for updates.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { UpdateButton(r, st) },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { openUrl(ctx, r.pageUrl) }) { Text("Details") }
+                TextButton(enabled = st.progress == null, onClick = onLater) { Text("Later") }
+            }
+        },
+    )
+}
+
+/**
+ * When the app opens and a newer release exists, shows the update pop-up. "Later" keeps that
+ * version quiet for a week (a newer version, or the "update available" notification, shows it
+ * again sooner).
+ */
+@Composable
+fun UpdatePrompt(forceCheck: Boolean, onShown: () -> Unit) {
+    val ctx = LocalContext.current
+    val p = remember { Prefs(ctx) }
+    var release by remember { mutableStateOf<Release?>(Updater.cached(ctx)) }
+    var forced by remember { mutableStateOf(forceCheck) }
+    var hidden by remember { mutableStateOf(false) }
 
     LaunchedEffect(forceCheck) {
+        if (forceCheck) forced = true
         // Check on open (cheap: one small API call) so users see updates without waiting.
         release = withContext(Dispatchers.IO) { Updater.checkNow(ctx) } ?: Updater.cached(ctx)
         if (forceCheck) onShown()
     }
 
     val r = release ?: return
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Update available: ${r.version}", style = MaterialTheme.typography.titleMedium)
-            UpdateBody(r, st)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                UpdateButton(r, st)
-                TextButton(onClick = { openUrl(ctx, r.pageUrl) }) { Text("Details") }
-            }
-        }
+    val snoozed = p.updateLaterVersion == r.version && System.currentTimeMillis() - p.updateLaterAt < Updater.REMIND_EVERY
+    if (hidden || (snoozed && !forced)) return
+    LaunchedEffect(r.version) { Updater.clearNotification(ctx) }
+    UpdateDialog(r) {
+        p.updateLaterVersion = r.version
+        p.updateLaterAt = System.currentTimeMillis()
+        hidden = true
+        forced = false
     }
 }
 
@@ -135,10 +166,11 @@ private sealed interface CheckResult {
 
 /** Settings section: version + "Check for updates", which answers in a pop-up. */
 @Composable
-fun AboutCard(onChecked: () -> Unit) {
+fun AboutCard() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var result by remember { mutableStateOf<CheckResult?>(null) }
+    val waiting = remember(result) { Updater.cached(ctx) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("About", style = MaterialTheme.typography.titleMedium)
@@ -148,6 +180,9 @@ fun AboutCard(onChecked: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (waiting != null) {
+                Button(onClick = { result = CheckResult.Available(waiting) }) { Text("Update to ${waiting.version}") }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(enabled = result != CheckResult.Checking, onClick = {
                     result = CheckResult.Checking
@@ -159,7 +194,6 @@ fun AboutCard(onChecked: () -> Unit) {
                             newer != null -> CheckResult.Available(newer)
                             else -> CheckResult.UpToDate
                         }
-                        onChecked()
                     }
                 }) { Text(if (result == CheckResult.Checking) "Checking…" else "Check for updates") }
                 TextButton(onClick = { openUrl(ctx, "https://github.com/${BuildConfig.GITHUB_REPO}") }) { Text("GitHub page") }
@@ -169,18 +203,7 @@ fun AboutCard(onChecked: () -> Unit) {
 
     val dismiss = { result = null }
     when (val r = result) {
-        is CheckResult.Available -> {
-            val st = rememberUpdateState()
-            AlertDialog(
-                onDismissRequest = { if (st.progress == null) dismiss() },
-                title = { Text("Update available: ${r.r.version}") },
-                text = {
-                    Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) { UpdateBody(r.r, st) }
-                },
-                confirmButton = { UpdateButton(r.r, st) },
-                dismissButton = { TextButton(enabled = st.progress == null, onClick = dismiss) { Text("Later") } },
-            )
-        }
+        is CheckResult.Available -> UpdateDialog(r.r, onLater = dismiss)
         CheckResult.UpToDate -> AlertDialog(
             onDismissRequest = dismiss,
             title = { Text("You're up to date") },
