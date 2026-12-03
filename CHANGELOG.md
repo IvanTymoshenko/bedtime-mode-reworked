@@ -1,5 +1,16 @@
 # Changelog — Bedtime Mode Reworked
 
+## 1.3.0
+- Fixed: a hidden notification could stay hidden after bedtime ended. The app now checks that everything really came back and tries again (up to 3 times) for anything missing, also after the app was restarted in the meantime
+- History: tap a night to see what didn't come back (usually things the app removed itself, e.g. messages you read on another device)
+- Repeat calls now really get through: with "Let calls through" on, if the same person calls twice within 20 minutes (phone, WhatsApp, Telegram, Signal or any app that shows a call), the second call rings with your ringtone and shows the call screen, even on a locked phone. Before, this only worked for phone calls, and ColorOS often blocked even those. Hidden notifications stay hidden
+- New optional "Grey screen" Quick Settings tile (Settings → Black & white screen → Add): black & white anytime, even without bedtime, without muting or hiding anything. Off unless you add it
+- Black & white without "Mute sounds" no longer turns on Do Not Disturb, and switching Do Not Disturb off in Quick Settings no longer turns the grey screen off
+- New: Settings → About → "Save diagnostic log" saves a .txt file (phone model, settings and the last two weeks of what the app did; times and app names only, no message text) to send with bug reports. No extra permissions
+- The Fancy look's title now says "Bedtime RW"
+- "Buy me a coffee" in Settings → About, if you'd like to support the app
+- Code cleanup and automated tests for the schedule logic (no change in behaviour)
+
 ## 1.2.0
 - New: "End when an alarm rings" (under Schedule). Bedtime turns off the moment any alarm starts ringing, however it was turned on. Handy if you wake up at different times: set the wake-up time to the latest you'd get up, and your alarm ends it earlier. Off by default
 - The setting shows your next alarm, so you can see when bedtime will end

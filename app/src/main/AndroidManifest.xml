@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Repeat calls from messaging apps: vibrate with the ringtone (normal permission, no prompt). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Repeat calls: wake the screen with the calling app's call screen, like a normal call. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- To list launchable apps for the "allowed apps" picker. -->
@@ -56,6 +60,23 @@
             android:exported="true"
             android:icon="@drawable/ic_bedtime"
             android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <service
+            android:name=".GreyTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_grey"
+            android:label="@string/grey_tile_label"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

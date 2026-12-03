@@ -2,4 +2,6 @@
     <string name="app_name">Bedtime Mode Reworked (debug)</string>
     <string name="launcher_name">Bedtime RW Debug</string>
     <string name="tile_label">Bedtime Debug</string>
+    <string name="grey_tile_label">Grey Debug</string>
+    <string name="grey_rule_name">Grey screen (debug)</string>
 </resources>

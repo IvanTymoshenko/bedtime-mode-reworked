@@ -1,0 +1,61 @@
+package app.bedtimemode
+
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import java.time.LocalDate
+
+/**
+ * The "Save diagnostic log" file: phone, settings, permissions, recent nights and the
+ * [EventLog]. Times, app names and notification keys only, never message text. Saved through
+ * the system's file picker, so no storage permission is needed.
+ */
+object Diagnostics {
+
+    fun fileName(): String = "bedtime-rw-log-${LocalDate.now()}.txt"
+
+    fun report(ctx: Context): String {
+        val p = Prefs(ctx)
+        val st = Bedtime.evaluate(p)
+        val setup = Setup.state(ctx)
+        return buildString {
+            appendLine("Bedtime RW ${Updater.currentVersion} (${ctx.packageName})")
+            appendLine("Phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.DISPLAY}")
+            appendLine("Now: ${Format.dayTime(System.currentTimeMillis())}, ${java.time.ZoneId.systemDefault()}")
+            appendLine()
+            appendLine("== Status ==")
+            appendLine("active=${st.active} manual=${st.manual} endsAt=${st.endsAt?.let(::fmt)} nextStart=${st.nextStartAt?.let(::fmt)}")
+            appendLine("held now=${p.heldKeys.size} waiting to come back=${p.pendingReturnKeys.size} listener connected=${BedtimeListenerService.isConnected}")
+            appendLine()
+            appendLine("== Settings ==")
+            appendLine("schedule=${p.scheduleEnabled} ${Format.minute(p.startMinute)}-${Format.minute(p.endMinute)} days=${p.days.sorted().joinToString(",") { it.name.take(3) }}")
+            appendLine("mute=${p.useDnd} calls=${p.allowCalls} endOnAlarm=${p.endOnAlarm} greyOnSchedule=${p.greyOnSchedule} greyOnManual=${p.greyOnManual} greyTile=${p.greyScreenOn}")
+            appendLine("hideExisting=${p.hideExisting} hideSystem=${p.hideSystem} statusNotice=${p.showStatusNotification} allowedApps=${p.allowedPackages.sorted()}")
+            appendLine("override=${p.overrideMode} until=${fmt(p.overrideUntil)}")
+            appendLine()
+            appendLine("== Permissions ==")
+            appendLine("listener=${setup.listener} dnd=${setup.dnd} exactAlarm=${setup.exactAlarm} battery=${setup.battery} notifications=${setup.postNotifications}")
+            appendLine()
+            appendLine("== Last nights ==")
+            for (r in History.read(p).take(14)) {
+                append("${Format.dayTime(r.start)} -> ${Format.dayTime(r.end)}: ${r.held} hidden, ${r.returned} back")
+                if (r.missing.isNotEmpty()) append(", not back: ${r.missing.joinToString(" ")}")
+                appendLine()
+            }
+            appendLine()
+            appendLine("== Events (last 2 weeks) ==")
+            appendLine(EventLog.tail(ctx, Int.MAX_VALUE))
+        }
+    }
+
+    /** Writes the report to [uri] (from the system's "save as" picker). */
+    fun save(ctx: Context, uri: Uri): Boolean = runCatching {
+        ctx.contentResolver.openOutputStream(uri)!!.use { it.write(report(ctx).toByteArray()) }
+    }.isSuccess
+
+    private fun fmt(ms: Long): String = when (ms) {
+        0L -> "-"
+        Bedtime.FOREVER -> "forever"
+        else -> Format.dayTime(ms)
+    }
+}

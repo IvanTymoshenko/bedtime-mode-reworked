@@ -169,4 +169,29 @@ class Prefs(context: Context) {
     var zenRuleId: String?
         get() = sp.getString("zen_rule_id", null)
         set(v) = sp.edit { putString("zen_rule_id", v) }
+
+    // --- Calls (see [RepeatCalls]) ---
+    /** JSON object: caller id -> time of their last call, kept for [RepeatCalls.WINDOW_MS]. */
+    var recentCallsJson: String?
+        get() = sp.getString("recent_calls", null)
+        set(v) = sp.edit { putString("recent_calls", v) }
+
+    /** Key of the repeat call currently ringing through (muting lifted), if any. */
+    var ringThroughKey: String?
+        get() = sp.getString("ring_through_key", null)
+        set(v) = sp.edit { putString("ring_through_key", v) }
+
+    var ringThroughUntil: Long
+        get() = sp.getLong("ring_through_until", 0L)
+        set(v) = sp.edit { putLong("ring_through_until", v) }
+
+    // --- Grey screen tile (independent of bedtime) ---
+    /** The user wants the grey screen on (from the tile). The system rule is the actual state. */
+    var greyScreenOn: Boolean
+        get() = sp.getBoolean("grey_screen_on", false)
+        set(v) = sp.edit { putBoolean("grey_screen_on", v) }
+
+    var greyRuleId: String?
+        get() = sp.getString("grey_rule_id", null)
+        set(v) = sp.edit { putString("grey_rule_id", v) }
 }

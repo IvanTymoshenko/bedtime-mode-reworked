@@ -2,27 +2,28 @@ package app.bedtimemode
 
 import android.app.AutomaticZenRule
 import android.app.NotificationManager
-import android.os.Build
-import android.service.notification.ZenDeviceEffects
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.service.notification.Condition
+import android.service.notification.ZenDeviceEffects
 import android.service.notification.ZenPolicy
 import android.util.Log
+import kotlin.reflect.KMutableProperty1
 
 /**
- * Silences the phone via an app-owned AutomaticZenRule (shows up as "Bedtime Mode Reworked" in the
- * system DND settings). It never touches the user's global DND policy, so turning it off
- * leaves everything as it was. This only silences; hiding from the shade is the listener's job.
+ * Silences the phone and/or turns the screen black & white through app-owned
+ * AutomaticZenRules (they show up in the system's Do Not Disturb / Modes settings). It never
+ * touches the user's global DND policy, so turning them off leaves everything as it was.
+ * Hiding from the shade is the listener's job, not this.
+ *
+ * Two rules:
+ *  - the bedtime rule, on during bedtime ([apply]);
+ *  - the grey screen rule, on while the "Grey screen" tile is on ([applyGreyScreen]).
  */
 object Dnd {
-    private fun ruleName(ctx: Context) = ctx.getString(R.string.app_name)
-    private fun nm(ctx: Context) = ctx.getSystemService(NotificationManager::class.java)
-
     fun hasAccess(ctx: Context) = nm(ctx).isNotificationPolicyAccessGranted
-
-    private fun conditionUri(ctx: Context): Uri = Uri.parse("condition://${ctx.packageName}/bedtime")
 
     /** Black & white screen is a rule "device effect" (Android 15+), no extra permission. */
     val greySupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
@@ -30,84 +31,184 @@ object Dnd {
     /** Whether the screen should be grey for the session described by [st]. */
     fun wantsGrey(p: Prefs, st: Status) = st.active && (if (st.manual) p.greyOnManual else p.greyOnSchedule)
 
+    /** What a rule does while it is on. */
+    data class Effects(
+        val mute: Boolean,
+        val grey: Boolean,
+    ) {
+        val on get() = mute || grey
+    }
+
+    private val bedtimeRule = ZenRule(
+        path = "bedtime",
+        summary = "Bedtime",
+        name = { it.getString(R.string.app_name) },
+        id = Prefs::zenRuleId,
+        // Off keeps its last build; before any build, assume the usual muting one.
+        offDefault = Effects(mute = true, grey = false),
+    )
+    private val greyRule = ZenRule(
+        path = "grey",
+        summary = "Grey screen",
+        name = { it.getString(R.string.grey_rule_name) },
+        id = Prefs::greyRuleId,
+        offDefault = Effects(mute = false, grey = true),
+    )
+
+    /** Bedtime rule. Off when neither muting nor grey is wanted. */
+    fun apply(ctx: Context, effects: Effects) = bedtimeRule.apply(ctx, effects)
+
+    /** Grey screen rule: black & white only, sounds and notifications untouched. */
+    fun applyGreyScreen(ctx: Context, on: Boolean) {
+        if (!greySupported) return
+        // Never create the rule for people who don't use the tile.
+        if (!on && Prefs(ctx).greyRuleId == null) return
+        // A tap on our tile is explicit, so it also wins over an earlier "off" from the system's
+        // Do Not Disturb controls (which would otherwise keep the rule deactivated).
+        greyRule.apply(ctx, Effects(mute = false, grey = on), overrideUser = on)
+    }
+
     /**
-     * [mute] false (sound option off) but [grey] true: the rule still has to be active to turn the
-     * screen grey, so it then lets every sound and visual through.
+     * Turning Do Not Disturb off in ColorOS Quick Settings switches off every active mode,
+     * including the grey screen ones that don't silence anything. Called by the listener when
+     * DND goes off: put back the grey screen the user asked for (the tile, or bedtime with
+     * "Mute sounds" off). A muting bedtime rule is left off: that was the user's choice.
      */
-    private fun buildRule(ctx: Context, mute: Boolean = true, grey: Boolean = false): AutomaticZenRule {
+    fun onDndTurnedOff(ctx: Context) {
+        if (!greySupported) return
         val p = Prefs(ctx)
-        val policy = if (mute) {
-            ZenPolicy.Builder()
+        if (p.greyScreenOn && !isGreyScreenOn(ctx)) {
+            EventLog.log(ctx, "dnd: turned off by the user; grey screen back on")
+            greyRule.apply(ctx, Effects(mute = false, grey = true), overrideUser = true)
+        }
+        val st = Bedtime.evaluate(p)
+        if (st.active && !p.useDnd && wantsGrey(p, st) && !bedtimeRule.isOn(ctx)) {
+            EventLog.log(ctx, "dnd: turned off by the user; bedtime grey screen back on")
+            bedtimeRule.apply(ctx, Effects(mute = false, grey = true), overrideUser = true)
+        }
+    }
+
+    /** Whether the grey screen rule is on right now, as the system sees it. */
+    fun isGreyScreenOn(ctx: Context): Boolean = greyRule.isOn(ctx)
+
+    /** Re-apply rule settings after the user changes options. */
+    fun refreshRule(ctx: Context) {
+        bedtimeRule.invalidate()
+        Bedtime.sync(ctx, "rule-changed")
+    }
+
+    internal fun nm(ctx: Context): NotificationManager = ctx.getSystemService(NotificationManager::class.java)
+
+    /**
+     * Muting uses the priority filter (that is what Do Not Disturb is). Grey without muting uses
+     * the "all" filter (Android 15+), so Do Not Disturb doesn't show as on and turning it off
+     * in Quick Settings doesn't take the grey screen with it.
+     */
+    internal fun buildRule(ctx: Context, name: String, path: String, e: Effects): AutomaticZenRule {
+        val p = Prefs(ctx)
+        val filter = if (e.mute || !greySupported) NotificationManager.INTERRUPTION_FILTER_PRIORITY
+        else NotificationManager.INTERRUPTION_FILTER_ALL
+        val policy = when {
+            e.mute -> ZenPolicy.Builder()
                 .disallowAllSounds()
                 .allowAlarms(true)
+                // ColorOS ignores this and uses the phone's own DND call settings; stock Android
+                // honours it. Messaging-app repeat calls are handled by RepeatCalls instead.
                 .allowCalls(if (p.allowCalls) ZenPolicy.PEOPLE_TYPE_STARRED else ZenPolicy.PEOPLE_TYPE_NONE)
                 .allowRepeatCallers(p.allowCalls)
                 .hideAllVisualEffects()
                 .build()
-        } else {
-            ZenPolicy.Builder().allowAllSounds().showAllVisualEffects().build()
+            // The "all" filter takes no policy (the system rejects one).
+            filter == NotificationManager.INTERRUPTION_FILTER_ALL -> null
+            else -> ZenPolicy.Builder().allowAllSounds().showAllVisualEffects().build()
         }
         @Suppress("DEPRECATION")
         val rule = AutomaticZenRule(
-            ruleName(ctx),
+            name,
             null,
             ComponentName(ctx, MainActivity::class.java),
-            conditionUri(ctx),
+            conditionUri(ctx, path),
             policy,
-            NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+            filter,
             true,
         )
         if (greySupported) {
-            rule.deviceEffects = ZenDeviceEffects.Builder().setShouldDisplayGrayscale(grey).build()
+            rule.deviceEffects = ZenDeviceEffects.Builder().setShouldDisplayGrayscale(e.grey).build()
         }
         return rule
     }
 
-    /** What the rule was last built with, so [apply] only rebuilds it on change. */
-    private var lastBuilt: Pair<Boolean, Boolean>? = null
+    internal fun conditionUri(ctx: Context, path: String): Uri = Uri.parse("condition://${ctx.packageName}/$path")
+}
 
-    private fun ensureRule(ctx: Context): String {
+/** One app-owned zen rule: created on first use, rebuilt only when its effects change. */
+private class ZenRule(
+    private val path: String,
+    /** Status text the system shows while the rule is on. */
+    private val summary: String,
+    private val name: (Context) -> String,
+    private val id: KMutableProperty1<Prefs, String?>,
+    private val offDefault: Dnd.Effects,
+) {
+    /** What the rule was last built with, so [apply] only rebuilds it on change. */
+    private var lastBuilt: Dnd.Effects? = null
+
+    fun invalidate() {
+        lastBuilt = null
+    }
+
+    /** On right now, as the system sees it (Android 15+; older versions report false). */
+    fun isOn(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return false
+        val ruleId = id.get(Prefs(ctx)) ?: return false
+        return runCatching { Dnd.nm(ctx).getAutomaticZenRuleState(ruleId) == Condition.STATE_TRUE }.getOrDefault(false)
+    }
+
+    private fun ensure(ctx: Context): String {
         val p = Prefs(ctx)
-        val nm = nm(ctx)
-        p.zenRuleId?.let { id ->
-            val existing = nm.getAutomaticZenRule(id)
-            if (existing != null) {
+        val nm = Dnd.nm(ctx)
+        id.get(p)?.let { existing ->
+            val rule = nm.getAutomaticZenRule(existing)
+            if (rule != null) {
                 // Keep the rule's visible name in sync after a rename.
-                if (existing.name != ruleName(ctx)) runCatching { nm.updateAutomaticZenRule(id, buildRule(ctx)) }
-                return id
+                if (rule.name != name(ctx)) {
+                    runCatching { nm.updateAutomaticZenRule(existing, Dnd.buildRule(ctx, name(ctx), path, lastBuilt ?: offDefault)) }
+                }
+                return existing
             }
         }
-        val id = nm.addAutomaticZenRule(buildRule(ctx))
-        p.zenRuleId = id
-        Log.i(TAG, "dnd: created zen rule $id")
-        return id
+        val new = nm.addAutomaticZenRule(Dnd.buildRule(ctx, name(ctx), path, offDefault))
+        id.set(p, new)
+        lastBuilt = offDefault
+        EventLog.log(ctx, "dnd: created $path rule")
+        return new
     }
 
-    /** Re-apply rule settings after the user changes options. */
-    fun refreshRule(ctx: Context) {
-        lastBuilt = null
-        Bedtime.sync(ctx, "rule-changed")
-    }
-
-    /** [mute] silences; [grey] turns the screen black & white. Rule is active if either is on. */
-    fun apply(ctx: Context, mute: Boolean, grey: Boolean) {
-        val on = mute || grey
-        if (!hasAccess(ctx)) {
-            if (on) Log.w(TAG, "dnd: no policy access, cannot silence")
+    /**
+     * [overrideUser]: when the user switched the rule off from the system's own controls, the
+     * system ignores "on" from the app until the rule has been off once; send off, then on.
+     */
+    fun apply(ctx: Context, e: Dnd.Effects, overrideUser: Boolean = false) {
+        if (!Dnd.hasAccess(ctx)) {
+            if (e.on) Log.w(TAG, "dnd: no policy access, cannot apply $path rule")
             return
         }
         runCatching {
-            val id = ensureRule(ctx)
+            val ruleId = ensure(ctx)
+            val nm = Dnd.nm(ctx)
             // Effects only matter while on; when off keep the last build so nothing flips mid-release.
-            val want = if (on) mute to grey else lastBuilt ?: (true to false)
+            val want = if (e.on) e else lastBuilt ?: offDefault
             if (lastBuilt != want) {
-                nm(ctx).updateAutomaticZenRule(id, buildRule(ctx, want.first, want.second))
+                nm.updateAutomaticZenRule(ruleId, Dnd.buildRule(ctx, name(ctx), path, want))
                 lastBuilt = want
-                Log.i(TAG, "dnd: rule rebuilt mute=${want.first} grey=${want.second}")
+                Log.i(TAG, "dnd: $path rule rebuilt $want")
             }
-            val state = if (on) Condition.STATE_TRUE else Condition.STATE_FALSE
-            nm(ctx).setAutomaticZenRuleState(id, Condition(conditionUri(ctx), if (on) "Bedtime" else "Off", state))
-            Log.i(TAG, "dnd: rule $id -> ${if (on) "ON" else "OFF"}")
-        }.onFailure { Log.w(TAG, "dnd: apply failed", it) }
+            val state = if (e.on) Condition.STATE_TRUE else Condition.STATE_FALSE
+            if (overrideUser && e.on) {
+                nm.setAutomaticZenRuleState(ruleId, Condition(Dnd.conditionUri(ctx, path), "Off", Condition.STATE_FALSE))
+            }
+            nm.setAutomaticZenRuleState(ruleId, Condition(Dnd.conditionUri(ctx, path), if (e.on) summary else "Off", state))
+            Log.i(TAG, "dnd: $path rule -> ${if (e.on) "ON" else "OFF"}")
+        }.onFailure { Log.w(TAG, "dnd: apply $path failed", it) }
     }
 }

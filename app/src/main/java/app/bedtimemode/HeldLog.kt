@@ -6,7 +6,7 @@ import android.service.notification.StatusBarNotification
 import org.json.JSONObject
 import java.io.File
 
-data class HeldItem(val time: Long, val pkg: String, val title: String, val text: String)
+data class HeldItem(val time: Long, val pkg: String, val title: String, val text: String, val key: String = "")
 
 /**
  * The app's own copy of every notification it hides (on-device only), so nothing can be missed
@@ -27,7 +27,7 @@ object HeldLog {
         // Group summaries usually have no content of their own; their children are logged.
         if (title.isBlank() && text.isBlank()) return
         val line = JSONObject()
-            .put("t", System.currentTimeMillis()).put("p", sbn.packageName)
+            .put("t", System.currentTimeMillis()).put("p", sbn.packageName).put("k", sbn.key)
             .put("ti", title.take(200)).put("tx", text.take(1000))
             .toString()
         runCatching { file(ctx).appendText(line + "\n") }
@@ -41,7 +41,7 @@ object HeldLog {
         val items = f.readLines().mapNotNull { l ->
             runCatching {
                 val o = JSONObject(l)
-                HeldItem(o.getLong("t"), o.getString("p"), o.optString("ti"), o.optString("tx"))
+                HeldItem(o.getLong("t"), o.getString("p"), o.optString("ti"), o.optString("tx"), o.optString("k"))
             }.getOrNull()
         }.filter { it.time >= cutoff }
         val kept = items.takeLast(MAX)
@@ -52,5 +52,5 @@ object HeldLog {
     }
 
     private fun HeldItem.toJson() =
-        JSONObject().put("t", time).put("p", pkg).put("ti", title).put("tx", text).toString()
+        JSONObject().put("t", time).put("p", pkg).put("k", key).put("ti", title).put("tx", text).toString()
 }

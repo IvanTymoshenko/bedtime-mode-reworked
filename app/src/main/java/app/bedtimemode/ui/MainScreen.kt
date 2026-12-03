@@ -1,120 +1,56 @@
 package app.bedtimemode.ui
 
-import android.app.TimePickerDialog
 import android.content.Context
-import android.content.SharedPreferences
 import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import app.bedtimemode.Alarms
 import app.bedtimemode.Bedtime
-import app.bedtimemode.BedtimeListenerService
-import app.bedtimemode.Dnd
 import app.bedtimemode.Format
 import app.bedtimemode.History
-import app.bedtimemode.SessionRecord
 import app.bedtimemode.Prefs
+import app.bedtimemode.SessionRecord
 import app.bedtimemode.Setup
-import app.bedtimemode.SetupState
-import app.bedtimemode.Status
-import kotlinx.coroutines.delay
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
 
-internal data class UiState(
-    val status: Status,
-    val setup: SetupState,
-    val listenerConnected: Boolean,
-    val scheduleEnabled: Boolean,
-    val startMinute: Int,
-    val endMinute: Int,
-    val days: Set<DayOfWeek>,
-    val useDnd: Boolean,
-    val allowCalls: Boolean,
-    val endOnAlarm: Boolean,
-    val nextAlarm: Long?,
-    val greyOnSchedule: Boolean,
-    val greyOnManual: Boolean,
-    val hideExisting: Boolean,
-    val hideSystem: Boolean,
-    val showStatusNotification: Boolean,
-    val showHiddenCount: Boolean,
-    val allowedCount: Int,
-    val heldApps: Map<String, Int>,
-    val history: List<SessionRecord>,
-)
-
-internal fun readState(ctx: Context, p: Prefs) = UiState(
-    status = Bedtime.evaluate(p),
-    setup = Setup.state(ctx),
-    listenerConnected = BedtimeListenerService.isConnected,
-    scheduleEnabled = p.scheduleEnabled,
-    startMinute = p.startMinute,
-    endMinute = p.endMinute,
-    days = p.days,
-    useDnd = p.useDnd,
-    allowCalls = p.allowCalls,
-    endOnAlarm = p.endOnAlarm,
-    nextAlarm = Alarms.nextUserAlarm(ctx),
-    greyOnSchedule = p.greyOnSchedule,
-    greyOnManual = p.greyOnManual,
-    hideExisting = p.hideExisting,
-    hideSystem = p.hideSystem,
-    showStatusNotification = p.showStatusNotification,
-    showHiddenCount = p.showHiddenCount,
-    allowedCount = p.allowedPackages.size,
-    heldApps = History.appCounts(p.heldKeys),
-    history = History.read(p),
-)
-
-internal fun appLabel(ctx: Context, pkg: String): String = when (pkg) {
-    "com.android.shell" -> "Test (adb)"
-    else -> runCatching {
-        ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
-    }.getOrDefault(pkg)
-}
-
-internal fun appsSummary(ctx: Context, apps: Map<String, Int>): String =
-    apps.entries.joinToString(" · ") { "${appLabel(ctx, it.key)} ${it.value}" }
+/* Classic look: Material cards. Shared settings cards are in Settings.kt. */
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -183,39 +119,6 @@ fun MainScreen(showUpdate: Boolean = false, onUpdateShown: () -> Unit = {}) {
     if (showHistory) HistoryDialog(s.history, onSession = { sessionDetail = it }, onDismiss = { showHistory = false })
     sessionDetail?.let { SessionDetailDialog(it, onDismiss = { sessionDetail = null }) }
     if (showApps) AllowedAppsDialog(prefs, onDismiss = { showApps = false; changed() })
-}
-
-/** Live [UiState]: re-read on any pref change, on resume (after a sync) and every 30 s. */
-@Composable
-internal fun rememberUiState(prefs: Prefs): UiState {
-    val ctx = LocalContext.current
-    var tick by remember { mutableIntStateOf(0) }
-    DisposableEffect(Unit) {
-        val l = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> tick++ }
-        prefs.sp.registerOnSharedPreferenceChangeListener(l)
-        onDispose { prefs.sp.unregisterOnSharedPreferenceChangeListener(l) }
-    }
-    LifecycleResumeEffect(Unit) {
-        Bedtime.sync(ctx, "app-resume")
-        tick++
-        onPauseOrDispose { }
-    }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(30_000); tick++
-        }
-    }
-    return remember(tick) { readState(ctx, prefs) }
-}
-
-@Composable
-internal fun SectionCard(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
-        }
-    }
 }
 
 @Composable
@@ -287,10 +190,6 @@ private fun TimeField(label: String, minute: Int, modifier: Modifier, onClick: (
         Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(Format.minute(minute), style = MaterialTheme.typography.displaySmall)
     }
-}
-
-internal fun pickTime(ctx: Context, current: Int, onPicked: (Int) -> Unit) {
-    TimePickerDialog(ctx, { _, h, m -> onPicked(h * 60 + m) }, current / 60, current % 60, true).show()
 }
 
 @Composable

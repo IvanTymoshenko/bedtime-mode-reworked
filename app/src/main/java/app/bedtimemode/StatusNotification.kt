@@ -5,7 +5,6 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -68,11 +67,5 @@ object StatusNotification {
             .addAction(Notification.Action.Builder(null, "Turn off", off).build())
             .build()
         runCatching { nm.notify(ID, n) }.onFailure { Log.w(TAG, "status notification failed", it) }
-    }
-}
-
-class ActionReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == StatusNotification.ACTION_TURN_OFF) Bedtime.stopNow(context)
     }
 }

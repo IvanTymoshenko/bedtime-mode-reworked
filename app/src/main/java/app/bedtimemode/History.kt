@@ -10,9 +10,11 @@ data class SessionRecord(
     val returned: Int,
     /** package -> number of notifications held. */
     val apps: Map<String, Int>,
+    /** Keys that never came back to the shade (see [Returns.lost]). */
+    val missing: List<String> = emptyList(),
 )
 
-/** Per-session log so the user can see proof of what was hidden and what came back. */
+/** Finished sessions, newest first, so the user can see what was hidden and what came back. */
 object History {
     private const val MAX = 30
 
@@ -27,12 +29,14 @@ object History {
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             val appsObj = o.optJSONObject("apps") ?: JSONObject()
+            val missing = o.optJSONArray("missing") ?: JSONArray()
             SessionRecord(
                 start = o.getLong("start"),
                 end = o.getLong("end"),
                 held = o.getInt("held"),
                 returned = o.optInt("returned"),
                 apps = appsObj.keys().asSequence().associateWith { appsObj.getInt(it) },
+                missing = (0 until missing.length()).map { missing.getString(it) },
             )
         }
     }.getOrDefault(emptyList())
@@ -46,29 +50,19 @@ object History {
                     .put("end", r.end)
                     .put("held", r.held)
                     .put("returned", r.returned)
-                    .put("apps", JSONObject(r.apps)),
+                    .put("apps", JSONObject(r.apps))
+                    .put("missing", JSONArray(r.missing)),
             )
         }
         p.historyJson = arr.toString()
     }
 
-    /** Called when a session ends. */
-    fun finishSession(p: Prefs, now: Long) {
-        val keys = p.heldKeys
-        val record = SessionRecord(p.sessionStartedAt, now, keys.size, 0, appCounts(keys))
-        write(p, listOf(record) + read(p))
-        // Keep anything from earlier sessions that hasn't come back yet, so it's released too.
-        p.pendingReturnKeys = (p.pendingReturnKeys + keys).take(500).toSet()
-        p.heldKeys = emptySet()
-    }
+    fun add(p: Prefs, record: SessionRecord) = write(p, listOf(record) + read(p))
 
-    /** Called when a notification is posted outside bedtime: was it one of ours coming back? */
-    fun noteReturned(p: Prefs, key: String) {
-        val pending = p.pendingReturnKeys
-        if (key !in pending) return
-        p.pendingReturnKeys = pending - key
+    /** Changes the newest session (late returns are credited to the night that just ended). */
+    fun updateLatest(p: Prefs, change: (SessionRecord) -> SessionRecord) {
         val list = read(p)
         if (list.isEmpty()) return
-        write(p, listOf(list[0].copy(returned = list[0].returned + 1)) + list.drop(1))
+        write(p, listOf(change(list[0])) + list.drop(1))
     }
 }

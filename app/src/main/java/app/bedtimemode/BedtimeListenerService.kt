@@ -15,6 +15,9 @@ import android.util.Log
  * Hides notifications during bedtime by snoozing them until the session ends. Android itself
  * re-posts snoozed notifications when the snooze expires, so they all come back to the shade
  * in the morning with their original actions intact.
+ *
+ * After a session the listener also checks that everything really came back, and retries the
+ * ones that didn't (see [releasePending]).
  */
 class BedtimeListenerService : NotificationListenerService() {
 
@@ -27,26 +30,24 @@ class BedtimeListenerService : NotificationListenerService() {
         fun component(ctx: Context) = ComponentName(ctx, BedtimeListenerService::class.java)
 
         /**
-         * Bring held notifications back right now (bedtime turned off early). Android has no
-         * public "unsnooze", but re-snoozing a snoozed notification for ~1 s replaces its timer,
-         * so it returns to the shade almost immediately.
+         * Bring everything in [Prefs.pendingReturnKeys] back now. If the listener isn't connected,
+         * this happens as soon as it reconnects.
          */
-        fun releaseAll(ctx: Context, keys: Set<String>) {
-            val svc = instance ?: run { Log.w(TAG, "release: listener not connected"); return }
-            var n = 0
-            for (k in keys) {
-                runCatching { svc.snoozeNotification(k, 1_000) }.onSuccess { n++ }
-                    .onFailure { Log.w(TAG, "release failed for $k: ${it.message}") }
+        fun releasePending(ctx: Context) {
+            val svc = instance
+            if (svc != null) {
+                svc.release(attempt = 1)
+            } else {
+                EventLog.log(ctx, "release: listener not connected, will retry on reconnect")
+                runCatching { requestRebind(component(ctx)) }
             }
-            Log.i(TAG, "released $n/${keys.size} notifications")
         }
 
         /** After "hide system notifications" is switched off mid-session, release those now. */
         fun releaseSystem(ctx: Context) {
             val svc = instance ?: return
-            val p = Prefs(ctx)
-            val keys = p.heldKeys.filter { svc.isSystemSource(History.pkgOf(it)) }.toSet()
-            if (keys.isNotEmpty()) releaseAll(ctx, keys)
+            val keys = Prefs(ctx).heldKeys.filter { svc.isSystemSource(History.pkgOf(it)) }
+            svc.resnooze(keys, "system notifications")
         }
 
         /** Hold everything currently in the shade (called on session start / resync). */
@@ -55,69 +56,58 @@ class BedtimeListenerService : NotificationListenerService() {
             if (svc != null) {
                 svc.holdActive()
             } else {
-                Log.w(TAG, "listener not connected; requesting rebind")
+                EventLog.log(ctx, "hold: listener not connected; requesting rebind")
                 runCatching { requestRebind(component(ctx)) }
             }
         }
+
+        /** Delay between a release and checking that everything came back. */
+        private const val VERIFY_DELAY_MS = 15_000L
+        private const val MAX_ATTEMPTS = 3
     }
 
-    /**
-     * ColorOS's Clock posts no notification while ringing (it shows its own pop-up card), so we
-     * also watch for anything starting to play with alarm usage. The list is anonymous (no
-     * package), which is fine: "any alarm" is what ends bedtime.
-     */
-    private var alarmPlaying = false
-    private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
-        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
-            val playing = configs.any { it.isRingingAlarm() }
-            if (playing && !alarmPlaying) onAlarmRinging("alarm sound")
-            alarmPlaying = playing
-        }
-    }
+    private val handler by lazy { Handler(mainLooper) }
 
-    /**
-     * The list also holds idle/paused players, so only count alarm-usage players that are
-     * playing. The state getter is a system API, but toString() carries "state:started";
-     * if a future Android drops that, fall back to counting any alarm-usage player.
-     */
-    private fun AudioPlaybackConfiguration.isRingingAlarm(): Boolean {
-        if (audioAttributes.usage != AudioAttributes.USAGE_ALARM) return false
-        val text = toString()
-        return "state:" !in text || "state:started" in text
-    }
-
-    private fun onAlarmRinging(source: String) {
-        val p = Prefs(this)
-        if (!p.endOnAlarm || !Bedtime.evaluate(p).active) return
-        Log.i(TAG, "alarm ringing ($source); ending bedtime")
-        // We may be inside Bedtime.sync(); end the session after it finishes.
-        Handler(mainLooper).post { Bedtime.stopNow(this) }
-    }
+    // ---------- Lifecycle ----------
 
     override fun onListenerConnected() {
         instance = this
         getSystemService(AudioManager::class.java).run {
             alarmPlaying = activePlaybackConfigurations.any { it.isRingingAlarm() }
-            registerAudioPlaybackCallback(playbackCallback, Handler(mainLooper))
+            registerAudioPlaybackCallback(playbackCallback, handler)
         }
-        Log.i(TAG, "listener connected")
+        EventLog.log(this, "listener connected")
         val p = Prefs(this)
-        if (Bedtime.evaluate(p).active != p.appliedActive) Bedtime.sync(this, "listener-connected")
-        else holdActive()
+        when {
+            Bedtime.evaluate(p).active != p.appliedActive -> Bedtime.sync(this, "listener-connected")
+            p.appliedActive -> holdActive()
+            p.pendingReturnKeys.isNotEmpty() -> release(attempt = 1)
+        }
     }
 
     override fun onListenerDisconnected() {
         instance = null
         runCatching { getSystemService(AudioManager::class.java).unregisterAudioPlaybackCallback(playbackCallback) }
-        Log.w(TAG, "listener disconnected; requesting rebind")
+        EventLog.log(this, "listener disconnected; requesting rebind")
         runCatching { requestRebind(component(this)) }
     }
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        handler.removeCallbacksAndMessages(null)
         runCatching { getSystemService(AudioManager::class.java).unregisterAudioPlaybackCallback(playbackCallback) }
         super.onDestroy()
     }
+
+    /** Do Not Disturb went off ("all" = nothing filtered): ColorOS also drops our grey modes. */
+    override fun onInterruptionFilterChanged(interruptionFilter: Int) {
+        if (interruptionFilter == INTERRUPTION_FILTER_ALL) {
+            // Let the system finish switching modes off first.
+            handler.postDelayed({ Dnd.onDndTurnedOff(this) }, 500)
+        }
+    }
+
+    // ---------- Incoming notifications ----------
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
@@ -129,14 +119,16 @@ class BedtimeListenerService : NotificationListenerService() {
             onAlarmRinging("notification from ${sbn.packageName}")
             return
         }
+        RepeatCalls.onPosted(this, sbn, st, p)
         if (st.active && st.endsAt != null) {
             if (hold(sbn, st.endsAt, p)) StatusNotification.update(this, st, p)
         } else {
-            History.noteReturned(p, sbn.key)
+            Returns.returned(this, p, sbn.key)
         }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (sbn.packageName != packageName) RepeatCalls.onRemoved(this, sbn, Prefs(this))
         // If the user swipes our status notification away while bedtime is on, put it back.
         if (sbn.packageName == packageName && sbn.id == StatusNotification.ID) {
             val p = Prefs(this)
@@ -144,6 +136,8 @@ class BedtimeListenerService : NotificationListenerService() {
             if (st.active) StatusNotification.update(this, st, p)
         }
     }
+
+    // ---------- Holding ----------
 
     fun holdActive() {
         val p = Prefs(this)
@@ -177,17 +171,6 @@ class BedtimeListenerService : NotificationListenerService() {
         }
     }
 
-    /**
-     * An alarm that is ringing right now: category ALARM plus a full-screen ringing screen or an
-     * ongoing flag. "Upcoming alarm" / "snoozed" reminders have neither, so they don't count.
-     */
-    private fun isRingingAlarm(sbn: StatusBarNotification): Boolean {
-        val n = sbn.notification
-        return sbn.packageName != packageName &&
-            n.category == Notification.CATEGORY_ALARM &&
-            (n.fullScreenIntent != null || sbn.isOngoing)
-    }
-
     private val systemCache = HashMap<String, Boolean>()
 
     /**
@@ -212,15 +195,96 @@ class BedtimeListenerService : NotificationListenerService() {
         if (remaining < 5_000) return false
         val duration = minOf(remaining, maxSnoozeMs)
         return runCatching { snoozeNotification(sbn.key, duration) }
-            .onSuccess {
-                val keys = p.heldKeys
-                if (sbn.key !in keys) {
-                    p.heldKeys = keys + sbn.key
-                    HeldLog.add(this, sbn)
-                }
-                Log.i(TAG, "held ${sbn.packageName} (${sbn.key}) for ${duration / 1000}s")
-            }
-            .onFailure { Log.w(TAG, "snooze failed for ${sbn.key}", it) }
+            .onSuccess { Returns.held(this, p, sbn, duration) }
+            .onFailure { EventLog.log(this, "snooze failed for ${sbn.key}: ${it.message}") }
             .isSuccess
+    }
+
+    // ---------- Bringing them back ----------
+
+    private fun activeKeys(): Set<String>? =
+        runCatching { activeNotifications.mapTo(HashSet()) { it.key } }.getOrNull()
+
+    /**
+     * Android has no public "unsnooze", but re-snoozing a snoozed notification for ~1 s replaces
+     * its timer, so it returns to the shade almost immediately.
+     */
+    private fun resnooze(keys: Collection<String>, what: String) {
+        if (keys.isEmpty()) return
+        var ok = 0
+        for (k in keys) {
+            runCatching { snoozeNotification(k, 1_000) }.onSuccess { ok++ }
+                .onFailure { EventLog.log(this, "release failed for $k: ${it.message}") }
+        }
+        EventLog.log(this, "released $ok/${keys.size} $what")
+    }
+
+    /**
+     * Release whatever hasn't come back yet, then check again a little later. Anything already
+     * in the shade counts as back (in case its "posted" callback was missed). After
+     * [MAX_ATTEMPTS] the rest is given up on: usually its app removed it during the night.
+     */
+    private fun release(attempt: Int) {
+        val p = Prefs(this)
+        if (p.appliedActive) return // a new session started; they'll come back after that one
+        val active = activeKeys() ?: return
+        for (k in p.pendingReturnKeys intersect active) Returns.returned(this, p, k)
+        val todo = p.pendingReturnKeys
+        if (todo.isEmpty()) {
+            if (attempt > 1) EventLog.log(this, "all back after ${attempt - 1} release(s)")
+            return
+        }
+        if (attempt > MAX_ATTEMPTS) {
+            Returns.lost(this, p, todo)
+            return
+        }
+        resnooze(todo, "notifications (attempt $attempt)")
+        handler.postDelayed({ release(attempt + 1) }, VERIFY_DELAY_MS)
+    }
+
+    // ---------- Ending on alarm ----------
+
+    /**
+     * ColorOS's Clock posts no notification while ringing (it shows its own pop-up card), so we
+     * also watch for anything starting to play with alarm usage. The list is anonymous (no
+     * package), which is fine: "any alarm" is what ends bedtime.
+     */
+    private var alarmPlaying = false
+    private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
+            val playing = configs.any { it.isRingingAlarm() }
+            if (playing && !alarmPlaying) onAlarmRinging("alarm sound")
+            alarmPlaying = playing
+        }
+    }
+
+    /**
+     * The list also holds idle/paused players, so only count alarm-usage players that are
+     * playing. The state getter is a system API, but toString() carries "state:started";
+     * if a future Android drops that, fall back to counting any alarm-usage player.
+     */
+    private fun AudioPlaybackConfiguration.isRingingAlarm(): Boolean {
+        if (audioAttributes.usage != AudioAttributes.USAGE_ALARM) return false
+        val text = toString()
+        return "state:" !in text || "state:started" in text
+    }
+
+    /**
+     * An alarm that is ringing right now: category ALARM plus a full-screen ringing screen or an
+     * ongoing flag. "Upcoming alarm" / "snoozed" reminders have neither, so they don't count.
+     */
+    private fun isRingingAlarm(sbn: StatusBarNotification): Boolean {
+        val n = sbn.notification
+        return sbn.packageName != packageName &&
+            n.category == Notification.CATEGORY_ALARM &&
+            (n.fullScreenIntent != null || sbn.isOngoing)
+    }
+
+    private fun onAlarmRinging(source: String) {
+        val p = Prefs(this)
+        if (!p.endOnAlarm || !Bedtime.evaluate(p).active) return
+        EventLog.log(this, "alarm ringing ($source); ending bedtime")
+        // We may be inside Bedtime.sync(); end the session after it finishes.
+        handler.post { Bedtime.stopNow(this) }
     }
 }

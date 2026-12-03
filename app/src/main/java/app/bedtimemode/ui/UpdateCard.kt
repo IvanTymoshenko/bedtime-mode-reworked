@@ -2,6 +2,9 @@ package app.bedtimemode.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,10 +29,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.bedtimemode.BuildConfig
+import app.bedtimemode.Diagnostics
 import app.bedtimemode.Prefs
 import app.bedtimemode.Release
 import app.bedtimemode.Updater
@@ -92,6 +102,47 @@ private fun UpdateButton(r: Release, st: UpdateState) {
             st.progress = null
         }
     }) { Text("Update now") }
+}
+
+/**
+ * "Save diagnostic log": the system's save dialog (no storage permission), then a .txt file
+ * the user can send with a bug report. See [Diagnostics].
+ */
+@Composable
+private fun SaveLogButton() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { Diagnostics.save(ctx, uri) }
+            Toast.makeText(ctx, if (ok) "Log saved" else "Couldn't save the log", Toast.LENGTH_SHORT).show()
+        }
+    }
+    TextButton(onClick = { saveAs.launch(Diagnostics.fileName()) }) { Text("Save diagnostic log") }
+}
+
+private const val DONATE_URL = "https://buymeacoffee.com/mr.ivan.tymoshenko"
+
+/** "Buy me a coffee" in its own yellow, at the bottom of About. Free app, optional tip. */
+@Composable
+private fun DonateCard(onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        shape = RoundedCornerShape(20.dp),
+        color = Color(0xFFFFDD00),
+        contentColor = Color(0xFF1A1A1A),
+    ) {
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("☕", fontSize = 28.sp)
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text("Buy me a coffee", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("Like the app? It's free, and a coffee keeps it going.", fontSize = 13.sp)
+            }
+            Text("›", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        }
+    }
 }
 
 private fun openUrl(ctx: android.content.Context, url: String) =
@@ -198,6 +249,8 @@ fun AboutCard() {
                 }) { Text(if (result == CheckResult.Checking) "Checking…" else "Check for updates") }
                 TextButton(onClick = { openUrl(ctx, "https://github.com/${BuildConfig.GITHUB_REPO}") }) { Text("GitHub page") }
             }
+            SaveLogButton()
+            DonateCard(onClick = { openUrl(ctx, DONATE_URL) })
         }
     }
 

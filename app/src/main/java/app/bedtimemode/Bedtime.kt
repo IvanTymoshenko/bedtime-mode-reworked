@@ -1,11 +1,6 @@
 package app.bedtimemode
 
-import android.app.AlarmManager
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -33,68 +28,70 @@ data class Status(
  */
 object Bedtime {
 
+    /** Manual "until you turn it off" marker for [Prefs.overrideUntil]. */
+    const val FOREVER = Long.MAX_VALUE
+
     fun config(p: Prefs) = ScheduleConfig(p.scheduleEnabled, p.startMinute, p.endMinute, p.days)
 
     private fun zoned(ms: Long): ZonedDateTime = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
 
-    fun evaluate(p: Prefs, now: Long = System.currentTimeMillis()): Status {
-        val until = p.overrideUntil
-        if (until > now) {
-            when (p.overrideMode) {
+    fun evaluate(p: Prefs, now: Long = System.currentTimeMillis()): Status =
+        evaluate(config(p), p.overrideMode, p.overrideUntil, zoned(now))
+
+    /**
+     * Pure rule (no Android): a manual override wins while it lasts, otherwise the schedule decides.
+     * Manual ON reports its own end; manual OFF reports the next scheduled start after the pause.
+     */
+    fun evaluate(cfg: ScheduleConfig, mode: OverrideMode, until: Long, now: ZonedDateTime): Status {
+        if (until > now.toInstant().toEpochMilli()) {
+            when (mode) {
                 OverrideMode.ON -> return Status(true, until, until.takeIf { it != FOREVER }, manual = true)
                 OverrideMode.OFF -> {
-                    val next = Schedule.nextStart(config(p), zoned(until))?.toInstant()?.toEpochMilli()
+                    val next = Schedule.nextStart(cfg, Instant.ofEpochMilli(until).atZone(now.zone))?.toEpochMs()
                     return Status(false, null, until, manual = true, nextStartAt = next)
                 }
                 OverrideMode.NONE -> Unit
             }
         }
-        val cfg = config(p)
-        val nowZ = zoned(now)
-        Schedule.sessionAt(cfg, nowZ)?.let { (_, end) ->
-            val e = end.toInstant().toEpochMilli()
+        Schedule.sessionAt(cfg, now)?.let { (_, end) ->
+            val e = end.toEpochMs()
             return Status(true, e, e, manual = false)
         }
-        val next = Schedule.nextStart(cfg, nowZ)?.toInstant()?.toEpochMilli()
+        val next = Schedule.nextStart(cfg, now)?.toEpochMs()
         return Status(false, null, next, manual = false, nextStartAt = next)
     }
 
-    /** Manual "until you turn it off" marker for [Prefs.overrideUntil]. */
-    const val FOREVER = Long.MAX_VALUE
-
     /**
-     * Manual ON from the app / tile / notification, ignoring the schedule. It lasts until turned
-     * off, or until the end of the next scheduled night (so forgetting it on can't hide
-     * notifications all day). If a scheduled session was paused, this simply resumes it.
+     * Where a manual ON should end: the end of the next scheduled night (so forgetting it on
+     * can't hide notifications all day), or [FOREVER] when there is no schedule. Null means a
+     * scheduled night is running right now, so "on" just means following the schedule.
      */
+    fun manualOnUntil(cfg: ScheduleConfig, now: ZonedDateTime): Long? {
+        if (Schedule.sessionAt(cfg, now) != null) return null
+        return Schedule.nextStart(cfg, now)
+            ?.plusMinutes(Schedule.durationMinutes(cfg).toLong())
+            ?.toEpochMs() ?: FOREVER
+    }
+
+    /** Where a manual OFF should end: the end of the running night, or null if none is running. */
+    fun manualOffUntil(cfg: ScheduleConfig, now: ZonedDateTime): Long? =
+        Schedule.sessionAt(cfg, now)?.second?.toEpochMs()
+
+    private fun ZonedDateTime.toEpochMs() = toInstant().toEpochMilli()
+
+    /** Manual ON from the app / tile / notification. If a scheduled night was paused, this resumes it. */
     fun startNow(ctx: Context) {
         val p = Prefs(ctx)
-        val now = System.currentTimeMillis()
-        val cfg = config(p)
-        if (Schedule.sessionAt(cfg, zoned(now)) != null) {
-            p.clearOverride()
-        } else {
-            val until = Schedule.nextStart(cfg, zoned(now))
-                ?.plusMinutes(Schedule.durationMinutes(cfg).toLong())
-                ?.toInstant()?.toEpochMilli() ?: FOREVER
-            p.setOverride(OverrideMode.ON, until)
-        }
+        val until = manualOnUntil(config(p), zoned(System.currentTimeMillis()))
+        if (until == null) p.clearOverride() else p.setOverride(OverrideMode.ON, until)
         sync(ctx, "start-now")
     }
 
-    /**
-     * Manual OFF. During a scheduled session it's off for the rest of that session only;
-     * the schedule resumes the next night.
-     */
+    /** Manual OFF. During a scheduled night it's off for the rest of that night only. */
     fun stopNow(ctx: Context) {
         val p = Prefs(ctx)
-        val now = System.currentTimeMillis()
-        val session = Schedule.sessionAt(config(p), zoned(now))
-        if (session != null) {
-            p.setOverride(OverrideMode.OFF, session.second.toInstant().toEpochMilli())
-        } else {
-            p.clearOverride()
-        }
+        val until = manualOffUntil(config(p), zoned(System.currentTimeMillis()))
+        if (until == null) p.clearOverride() else p.setOverride(OverrideMode.OFF, until)
         sync(ctx, "stop-now")
     }
 
@@ -113,95 +110,42 @@ object Bedtime {
         Log.i(TAG, "sync($reason): $st wasActive=${p.appliedActive}")
 
         val ending = !st.active && p.appliedActive
-        if (!ending) Dnd.apply(app, st.active && p.useDnd, Dnd.wantsGrey(p, st))
+        if (!ending) {
+            if (p.ringThroughKey != null && !RepeatCalls.ringingThrough(p, now)) RepeatCalls.clear(p)
+            val effects = Dnd.Effects(
+                // A repeat call is ringing: lift muting until it stops (see RepeatCalls).
+                mute = st.active && p.useDnd && !RepeatCalls.ringingThrough(p, now),
+                grey = Dnd.wantsGrey(p, st),
+            )
+            Dnd.apply(app, effects)
+        }
 
         if (st.active) {
+            p.sessionEndsAt = st.endsAt ?: 0L
             if (!p.appliedActive) {
-                p.sessionStartedAt = now
-                p.heldKeys = emptySet()
+                Returns.startSession(app, p, now, reason)
                 p.appliedActive = true
             }
-            p.sessionEndsAt = st.endsAt ?: 0L
             BedtimeListenerService.holdAll(app)
         } else if (ending) {
-            History.finishSession(p, now)
+            Returns.endSession(app, p, now, reason)
             p.appliedActive = false
+            RepeatCalls.clear(p)
             // Release held notifications while DND is still on, so they come back silently,
             // then lift DND a few seconds later.
-            BedtimeListenerService.releaseAll(app, p.pendingReturnKeys)
+            BedtimeListenerService.releasePending(app)
             Handler(Looper.getMainLooper()).postDelayed({
-                if (!evaluate(Prefs(app)).active) Dnd.apply(app, false, false)
+                if (!evaluate(Prefs(app)).active) Dnd.apply(app, Dnd.Effects(mute = false, grey = false))
             }, 4_000)
         }
 
-        Alarms.schedule(app, st.nextChangeAt)
+        // Also wake up when a repeat call's safety timer runs out, to mute again.
+        val ringEnd = p.ringThroughUntil.takeIf { st.active && p.ringThroughKey != null && it > now }
+        Alarms.schedule(app, listOfNotNull(st.nextChangeAt, ringEnd).minOrNull())
         StatusNotification.update(app, st, p)
         BedtimeTileService.refresh(app)
+        GreyTileService.refresh(app)
         Updater.maybeCheckInBackground(app)
         if (!st.active) Updater.notifyIfPending(app)
     }
-}
-
-object Alarms {
-    private fun pending(ctx: Context): PendingIntent = PendingIntent.getBroadcast(
-        ctx, 0, Intent(ctx, AlarmReceiver::class.java),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
-
-    /**
-     * The phone's next alarm (any clock app), for display. Our own final-stretch setAlarmClock
-     * also shows up here for up to 90 s before a boundary; skip that one.
-     */
-    fun nextUserAlarm(ctx: Context): Long? {
-        val info = ctx.getSystemService(AlarmManager::class.java).nextAlarmClock ?: return null
-        if (info.showIntent?.creatorPackage == ctx.packageName) return null
-        return info.triggerTime
-    }
-
-    fun canExact(ctx: Context): Boolean {
-        val am = ctx.getSystemService(AlarmManager::class.java)
-        return Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
-    }
-
-    /**
-     * ColorOS stretches "exact" alarms into a window up to ~75% of the delay (an hour for an
-     * alarm 8h away). So we never ask for a far target directly: we wake at the halfway point
-     * (which even with the stretch lands before the target), re-evaluate, and halve again. The
-     * last stretch (<= 90 s) uses setAlarmClock, which the OEM can't defer.
-     */
-    fun schedule(ctx: Context, at: Long?) {
-        val am = ctx.getSystemService(AlarmManager::class.java)
-        val pi = pending(ctx)
-        am.cancel(pi)
-        if (at == null) {
-            Log.i(TAG, "alarm: none scheduled")
-            return
-        }
-        val now = System.currentTimeMillis()
-        val target = at + 500 // just past the boundary
-        val remaining = target - now
-        when {
-            remaining <= 90_000 -> {
-                val show = PendingIntent.getActivity(
-                    ctx, 2, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
-                )
-                am.setAlarmClock(AlarmManager.AlarmClockInfo(maxOf(target, now + 1_000), show), pi)
-                Log.i(TAG, "alarm: final at ${Instant.ofEpochMilli(target)}")
-            }
-            else -> {
-                val checkpoint = now + remaining / 2
-                if (canExact(ctx)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, checkpoint, pi)
-                else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, checkpoint, pi)
-                Log.i(TAG, "alarm: checkpoint at ${Instant.ofEpochMilli(checkpoint)} (target ${Instant.ofEpochMilli(target)})")
-            }
-        }
-    }
-}
-
-class AlarmReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Bedtime.sync(context, "alarm")
-}
-
-class SystemEventsReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Bedtime.sync(context, intent.action ?: "system")
 }

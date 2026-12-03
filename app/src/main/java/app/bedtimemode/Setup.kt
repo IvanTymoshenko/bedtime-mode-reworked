@@ -8,18 +8,6 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-
-object Format {
-    private val time = DateTimeFormatter.ofPattern("HH:mm")
-    private val dayTime = DateTimeFormatter.ofPattern("EEE HH:mm")
-    private fun z(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
-    fun time(ms: Long): String = time.format(z(ms))
-    fun dayTime(ms: Long): String = dayTime.format(z(ms))
-    fun minute(m: Int) = "%02d:%02d".format(m / 60, m % 60)
-}
 
 data class SetupState(
     val listener: Boolean,
@@ -39,17 +27,24 @@ object Setup {
         postNotifications = StatusNotification.canPost(ctx),
     )
 
-    /** Ask the system to add our tile to Quick Settings (Android 13+ shows a one-tap dialog). */
-    fun requestAddTile(ctx: Context) {
+    /** Ask the system to add the Bedtime tile to Quick Settings (Android 13+ shows a one-tap dialog). */
+    fun requestAddTile(ctx: Context) =
+        requestAddTile(ctx, BedtimeTileService::class.java, R.string.tile_label, R.drawable.ic_bedtime)
+
+    /** Same for the optional "Grey screen" tile. */
+    fun requestAddGreyTile(ctx: Context) =
+        requestAddTile(ctx, GreyTileService::class.java, R.string.grey_tile_label, R.drawable.ic_grey)
+
+    private fun requestAddTile(ctx: Context, service: Class<*>, label: Int, icon: Int) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         val sbm = ctx.getSystemService(android.app.StatusBarManager::class.java)
         runCatching {
             sbm.requestAddTileService(
-                android.content.ComponentName(ctx, BedtimeTileService::class.java),
-                ctx.getString(R.string.tile_label),
-                android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_bedtime),
+                android.content.ComponentName(ctx, service),
+                ctx.getString(label),
+                android.graphics.drawable.Icon.createWithResource(ctx, icon),
                 ctx.mainExecutor,
-            ) { result -> android.util.Log.i(TAG, "add tile result: $result") }
+            ) { result -> android.util.Log.i(TAG, "add tile ${service.simpleName} result: $result") }
         }
     }
 

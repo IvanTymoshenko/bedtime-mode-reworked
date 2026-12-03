@@ -1,22 +1,30 @@
 package app.bedtimemode.ui
 
 import android.content.Context
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import app.bedtimemode.Alarms
+import app.bedtimemode.Bedtime
 import app.bedtimemode.BedtimeListenerService
 import app.bedtimemode.Dnd
 import app.bedtimemode.Format
@@ -30,6 +38,17 @@ import app.bedtimemode.Setup
 
 internal fun setupOk(s: UiState) =
     s.setup.let { it.listener && it.dnd && it.exactAlarm && it.battery && it.postNotifications } && s.listenerConnected
+
+/** A titled card that groups related settings. */
+@Composable
+internal fun SectionCard(title: String, content: @Composable () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            content()
+        }
+    }
+}
 
 /** A setting with a switch. The whole row is tappable. */
 @Composable
@@ -91,7 +110,7 @@ internal fun SoundCard(s: UiState, p: Prefs, ctx: Context, changed: () -> Unit) 
         SwitchRow("Mute sounds and vibration", "Alarms still ring", s.useDnd) {
             p.useDnd = it; changed()
         }
-        SwitchRow("Let calls through", "Starred contacts, or anyone who calls twice", s.allowCalls) {
+        SwitchRow("Let calls through", "Starred contacts, or anyone who calls twice within 20 minutes", s.allowCalls) {
             p.allowCalls = it; Dnd.refreshRule(ctx); changed()
         }
     }
@@ -121,6 +140,13 @@ internal fun ScreenCard(s: UiState, p: Prefs, ctx: Context) {
         SwitchRow("When turned on by hand", "From Quick Settings or this app", s.greyOnManual) {
             p.greyOnManual = it; Dnd.refreshRule(ctx)
         }
+        LinkRow("Grey screen tile", "Add") { Setup.requestAddGreyTile(ctx) }
+        Text(
+            "A separate Quick Settings tile for black & white anytime, even without bedtime. " +
+                "It doesn't mute or hide anything, and Do Not Disturb stays off.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

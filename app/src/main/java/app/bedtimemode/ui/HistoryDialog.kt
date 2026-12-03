@@ -18,13 +18,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.bedtimemode.Format
+import app.bedtimemode.HeldItem
+import app.bedtimemode.HeldLog
+import app.bedtimemode.History
 import app.bedtimemode.SessionRecord
 
 /** One finished session: times, counts, apps. Tap for the per-app breakdown. */
@@ -76,6 +81,10 @@ fun HistoryDialog(history: List<SessionRecord>, onSession: (SessionRecord) -> Un
 @Composable
 fun SessionDetailDialog(r: SessionRecord, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
+    // What the held log remembers about the ones that never came back.
+    val logged = remember(r) {
+        if (r.missing.isEmpty()) emptyMap() else HeldLog.read(ctx).filter { it.key.isNotEmpty() }.associateBy { it.key }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
@@ -90,19 +99,44 @@ fun SessionDetailDialog(r: SessionRecord, onDismiss: () -> Unit) {
                 if (r.apps.isEmpty()) Text("Nothing was hidden in this session.")
                 LazyColumn {
                     items(r.apps.entries.sortedByDescending { it.value }.toList()) { (pkg, n) ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable {
-                                ctx.packageManager.getLaunchIntentForPackage(pkg)?.let {
-                                    ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                }
-                            }.padding(vertical = 10.dp),
-                        ) {
+                        Row(Modifier.fillMaxWidth().clickable { openApp(ctx, pkg) }.padding(vertical = 10.dp)) {
                             Text(appLabel(ctx, pkg), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                             Text("$n", style = MaterialTheme.typography.labelLarge)
                         }
+                    }
+                    if (r.missing.isNotEmpty()) {
+                        item {
+                            Text(
+                                "Didn't come back (${r.missing.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.padding(top = 12.dp),
+                            )
+                            Text(
+                                "Usually because the app removed them, for example after you read them on another device.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        items(r.missing) { key -> MissingRow(ctx, key, logged[key]) }
                     }
                 }
             }
         },
     )
+}
+
+@Composable
+private fun MissingRow(ctx: Context, key: String, item: HeldItem?) {
+    val pkg = item?.pkg ?: History.pkgOf(key)
+    Column(Modifier.fillMaxWidth().clickable { openApp(ctx, pkg) }.padding(vertical = 8.dp)) {
+        Text(appLabel(ctx, pkg), style = MaterialTheme.typography.labelLarge)
+        val line = listOfNotNull(item?.title?.ifBlank { null }, item?.text?.ifBlank { null }).joinToString(": ")
+        if (line.isNotEmpty()) {
+            Text(line, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+private fun openApp(ctx: Context, pkg: String) {
+    ctx.packageManager.getLaunchIntentForPackage(pkg)?.let { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }

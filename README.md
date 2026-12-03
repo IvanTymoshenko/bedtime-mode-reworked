@@ -48,12 +48,15 @@ Android 10+ phone, not just OPPO.
 
 - 🌙 **Hides notifications at night.** Nothing shows in the shade, no banners, no pop-ups.
 - 🔕 **Keeps the phone silent.** No sound or vibration. **Alarms still ring.** Optionally let calls
-  from starred contacts and repeat callers through.
+  from starred contacts and repeat callers through: if the same person calls twice within 20
+  minutes (phone, WhatsApp, Telegram or any calling app), the second call rings and shows the
+  call screen.
 - ☀️ **Gives everything back.** When bedtime ends (or when you turn it off), every hidden
   notification returns to the shade, untouched, with its buttons and actions still working.
 - 🌑 **Black & white screen** (Android 15+). Turns the screen grey during bedtime so it's less
   tempting to scroll. Choose separately for scheduled bedtime and for turning it on by hand. No
-  extra permissions; colour comes back when bedtime ends.
+  extra permissions; colour comes back when bedtime ends. There's also an optional **Grey screen**
+  Quick Settings tile for black & white anytime, without muting or hiding anything.
 - ⏰ **Schedule** with start/end time and the days of the week.
 - ⏰ **Ends with your alarm** (optional: *End when an alarm rings*, under Schedule).
   Bedtime turns off the moment any alarm starts ringing, so it fits days when you wake up at
@@ -63,8 +66,9 @@ Android 10+ phone, not just OPPO.
 - ⚡ **Quick Settings tile** to turn bedtime on or off anytime, regardless of the schedule.
   Turning it back on resumes tonight's schedule and ends at the usual time.
 - 📌 **"Bedtime is on" notice** in the shade while active, with a *Turn off* button.
-- 📜 **History**: what was hidden each night, by app, and how much came back. The app also keeps
-  its own on-device copy of everything it hid for 7 days, so you can never miss anything.
+- 📜 **History**: what was hidden each night, by app, how much came back, and what didn't (with
+  its text). The app also keeps its own on-device copy of everything it hid for 7 days, so you can
+  never miss anything. After each night it checks that everything came back and retries if not.
 - ✅ **Allowed apps** that are never hidden, plus an option to hide or show system notifications.
 - 🎨 **Two looks.** *Fancy*: a dark screen with a 24-hour dial you drag to set your bedtime,
   everything in big rounded tiles, and 8 accent colours to choose from. *Classic*: simple Material
@@ -152,6 +156,8 @@ Android 10+ phone, not just OPPO.
 | OPPO Find N6 | ColorOS 17 (Android 17) | ✅ Works |
 | OPPO Find X9 Ultra | ColorOS 17 (Android 17) | ✅ Works |
 | OnePlus 15 | ColorOS 17 (Android 17) | ✅ Works |
+| OnePlus 13 | ColorOS 17 (Android 17) | ✅ Works |
+| Realme (model not given) | Realme UI | ✅ Works |
 
 Tried it on another phone? [Open an issue](../../issues) with your model and OS version and it'll be added here.
 
@@ -164,8 +170,10 @@ back when bedtime ends. The app also keeps its own 7-day log of everything it hi
 **Does it drain the battery?** No. It does nothing until a notification arrives or bedtime starts
 or ends.
 
-**Can I still be reached in an emergency?** Alarms always ring. Turn on *Let important calls through*
-to allow starred contacts and repeat callers.
+**Can I still be reached in an emergency?** Alarms always ring. Turn on *Let calls through*: anyone
+who calls twice within 20 minutes gets through (phone, WhatsApp, Telegram or any calling app), with
+your ringtone and the call screen. On ColorOS, which contacts get through on the *first* call
+(e.g. starred) comes from the phone's own Settings → Do Not Disturb → Calls.
 
 **I wake up at different times. Can bedtime end with my alarm?** Yes. Turn on *End when an alarm
 rings* and set the wake-up time to the latest you'd ever get up. Bedtime then ends whenever your
@@ -182,7 +190,17 @@ alarm goes off, and at the wake-up time on days without one.
 | Phone still makes sounds | Check *Silence with Do Not Disturb* is on, and that *Bedtime Mode Reworked* is enabled in DND schedules |
 | Two bedtime modes fighting | Turn off the system Bedtime (Digital Wellbeing → Bedtime mode → routine: *None*) |
 
-Found a bug? [Open an issue](../../issues). Include your phone model and Android/OS version.
+Found a bug? [Open an issue](../../issues). Include your phone model and Android/OS version, and
+if you can, the file from Settings → About → *Save diagnostic log* (times and app names only, no
+message text).
+
+## Support
+
+Bedtime RW is free and has no ads. If it helps you sleep better, you can buy me a coffee:
+
+<a href="https://buymeacoffee.com/mr.ivan.tymoshenko"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a coffee"></a>
+
+It's also in the app: Settings → About.
 
 ## Building from source
 
@@ -190,6 +208,7 @@ Requires JDK 17+ and the Android SDK (platform 35).
 
 ```bash
 ./gradlew assembleDebug      # debug build
+./gradlew testDebugUnitTest  # unit tests (schedule and on/off rules)
 ./gradlew assembleRelease    # release build (needs keystore.properties, see below)
 scripts/install.sh           # build + install over adb + pre-grant permissions
 ```
