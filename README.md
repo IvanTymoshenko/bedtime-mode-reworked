@@ -157,7 +157,7 @@ Android 10+ phone, not just OPPO.
 | OPPO Find X9 Ultra | ColorOS 17 (Android 17) | ✅ Works |
 | OnePlus 15 | ColorOS 17 (Android 17) | ✅ Works |
 | OnePlus 13 | ColorOS 17 (Android 17) | ✅ Works |
-| Realme (model not given) | Realme UI | ✅ Works |
+| realme GT 7 Pro | ColorOS 17 (Android 17) | ✅ Works |
 
 Tried it on another phone? [Open an issue](../../issues) with your model and OS version and it'll be added here.
 

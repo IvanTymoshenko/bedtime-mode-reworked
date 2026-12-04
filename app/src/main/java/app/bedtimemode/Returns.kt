@@ -26,6 +26,7 @@ object Returns {
         if (sbn.key in keys) return
         p.heldKeys = keys + sbn.key
         HeldLog.add(ctx, sbn)
+        LostCopies.remember(sbn)
         EventLog.log(ctx, "held ${sbn.key} for ${snoozeMs / 1000}s")
     }
 
@@ -44,6 +45,7 @@ object Returns {
         val pending = p.pendingReturnKeys
         if (key !in pending) return
         p.pendingReturnKeys = pending - key
+        LostCopies.forget(key)
         History.updateLatest(p) { it.copy(returned = it.returned + 1) }
         EventLog.log(ctx, "returned $key")
     }
@@ -54,6 +56,7 @@ object Returns {
         p.pendingReturnKeys = p.pendingReturnKeys - keys
         History.updateLatest(p) { it.copy(missing = (it.missing + keys).distinct()) }
         for (k in keys) EventLog.log(ctx, "not back $k")
+        LostCopies.post(ctx, keys)
     }
 
     private const val MAX_PENDING = 500

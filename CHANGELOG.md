@@ -1,5 +1,9 @@
 # Changelog — Bedtime Mode Reworked
 
+## 1.3.1
+- Fixed: some apps (Telegram especially) remove a notification while it's hidden, so it never came back in the morning. Now the app shows its own copy of it (title and text, tap opens the app), so nothing from the night gets lost
+- The app now follows your phone's auto-rotate setting instead of always rotating
+
 ## 1.3.0
 - Fixed: a hidden notification could stay hidden after bedtime ended. The app now checks that everything really came back and tries again (up to 3 times) for anything missing, also after the app was restarted in the meantime
 - History: tap a night to see what didn't come back (usually things the app removed itself, e.g. messages you read on another device)
