@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest an idea or an option
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like
+      description: Describe the feature and why it would help you.
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone model
+      placeholder: e.g. OPPO Find N6
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and Android version
+      placeholder: e.g. ColorOS 17 / Android 17
+    validations:
+      required: true

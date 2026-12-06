@@ -1,0 +1,43 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: input
+    id: phone
+    attributes:
+      label: Phone model
+      placeholder: e.g. OPPO Find N6
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and Android version
+      description: Settings → About phone
+      placeholder: e.g. ColorOS 17 / Android 17
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: App version
+      description: Settings → About in the app
+      placeholder: e.g. 1.3.1
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Diagnostic log (optional, but helps a lot)
+      description: >
+        In the app: Settings → About → Save diagnostic log, then drag the .txt file here.
+        It holds times and app names only, no message text.
+    validations:
+      required: false
