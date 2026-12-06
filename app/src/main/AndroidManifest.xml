@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Repeat calls from messaging apps: vibrate with the ringtone (normal permission, no prompt). -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Only asked for when "Starred contacts" / "All contacts" is picked for calls. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Repeat calls: wake the screen with the calling app's call screen, like a normal call. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

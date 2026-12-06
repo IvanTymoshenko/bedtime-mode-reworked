@@ -113,9 +113,15 @@ object Dnd {
                 .disallowAllSounds()
                 .allowAlarms(true)
                 // ColorOS ignores this and uses the phone's own DND call settings; stock Android
-                // honours it. Messaging-app repeat calls are handled by RepeatCalls instead.
-                .allowCalls(if (p.allowCalls) ZenPolicy.PEOPLE_TYPE_STARRED else ZenPolicy.PEOPLE_TYPE_NONE)
-                .allowRepeatCallers(p.allowCalls)
+                // honours it. RepeatCalls rings the rest through itself (chosen contacts, other apps).
+                .allowCalls(
+                    when (p.callsFrom) {
+                        CallsFrom.STARRED -> ZenPolicy.PEOPLE_TYPE_STARRED
+                        CallsFrom.CONTACTS -> ZenPolicy.PEOPLE_TYPE_CONTACTS
+                        else -> ZenPolicy.PEOPLE_TYPE_NONE
+                    },
+                )
+                .allowRepeatCallers(p.repeatCallers)
                 .hideAllVisualEffects()
                 .build()
             // The "all" filter takes no policy (the system rejects one).

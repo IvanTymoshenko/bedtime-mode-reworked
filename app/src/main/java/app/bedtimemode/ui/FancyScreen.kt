@@ -112,7 +112,7 @@ fun FancyScreen(showUpdate: Boolean = false, onUpdateShown: () -> Unit = {}) {
                     HeldTile(s, ctx, Modifier.weight(1f)) { showHeld = true }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         ToggleTile("Mute sounds", s.useDnd) { prefs.useDnd = it; changed() }
-                        ToggleTile("Let calls through", s.allowCalls) { prefs.allowCalls = it; Dnd.refreshRule(ctx); changed() }
+                        ToggleTile("Repeat callers", s.repeatCallers) { prefs.repeatCallers = it; Dnd.refreshRule(ctx); changed() }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

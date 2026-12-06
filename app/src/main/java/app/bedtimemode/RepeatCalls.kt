@@ -3,13 +3,15 @@ package app.bedtimemode
 import android.app.Notification
 import android.app.Person
 import android.content.Context
+import android.media.AudioManager
 import android.os.Build
 import android.service.notification.StatusBarNotification
 import org.json.JSONObject
 
 /**
- * "Anyone who calls twice", for any app that shows a call: the phone app, WhatsApp, Telegram,
- * Signal… Calls are recognised by the notification's call category, never by its text, so the
+ * Calls that ring through while muted: allowed contacts ([Callers], [CallsFrom]) on the first
+ * call, and "anyone who calls twice" ([Prefs.repeatCallers]), for any app that shows a call: the
+ * phone app, WhatsApp, Telegram, Signal… Calls are recognised by the notification's call category, never by its text, so the
  * language doesn't matter.
  *
  * Android's own repeat-caller rule only covers regular phone calls, and ColorOS takes the allowed
@@ -39,7 +41,7 @@ object RepeatCalls {
 
     /** Called by the listener for every posted notification. */
     fun onPosted(ctx: Context, sbn: StatusBarNotification, st: Status, p: Prefs) {
-        val incoming = isIncomingCall(sbn)
+        val incoming = isIncomingCall(ctx, sbn)
         if (!incoming) {
             ringing.remove(sbn.key)
             // The ringing notification turned into an ongoing call: answered.
@@ -47,22 +49,32 @@ object RepeatCalls {
             return
         }
         if (!ringing.add(sbn.key)) return // the same call, re-posted
-        if (!st.active || !p.useDnd || !p.allowCalls) return
+        if (!st.active || !p.useDnd) return
+        if (p.callsFrom == CallsFrom.NOBODY && !p.repeatCallers) return
 
         val now = System.currentTimeMillis()
         val caller = callerId(sbn)
-        val calls = recentCalls(p, now)
-        val repeat = calls[caller]?.let { now - it < WINDOW_MS } == true
-        calls[caller] = now
-        p.recentCallsJson = JSONObject(calls as Map<*, *>).toString()
+        val contact = Callers.allowed(ctx, p, Callers.of(sbn))
+        var repeat = false
+        if (p.repeatCallers) {
+            val calls = recentCalls(p, now)
+            repeat = calls[caller]?.let { now - it < WINDOW_MS } == true
+            calls[caller] = now
+            p.recentCallsJson = JSONObject(calls as Map<*, *>).toString()
+        }
         // Caller ids are hashed in the log: it's shared with bug reports.
-        EventLog.log(ctx, "call from ${sbn.packageName} (caller ${caller.hashCode().toUInt().toString(16)}, ${if (repeat) "repeat" else "first"})")
-        if (!repeat) return
+        val kind = when {
+            contact -> "allowed contact"
+            repeat -> "repeat"
+            else -> "first"
+        }
+        EventLog.log(ctx, "call from ${sbn.packageName} (caller ${caller.hashCode().toUInt().toString(16)}, $kind)")
+        if (!contact && !repeat) return
 
         p.ringThroughKey = sbn.key
         p.ringThroughUntil = now + MAX_RING_MS
-        EventLog.log(ctx, "repeat call: unmuted and ringing while it shows")
-        Bedtime.sync(ctx, "repeat-call")
+        EventLog.log(ctx, "ringing through ($kind): unmuted while it shows")
+        Bedtime.sync(ctx, "ring-through")
         Ringer.start(ctx, Ringer.callOf(ctx, sbn))
     }
 
@@ -106,8 +118,28 @@ object RepeatCalls {
 
     private fun stop(ctx: Context, p: Prefs, why: String) {
         clear(p)
-        EventLog.log(ctx, "repeat call $why: muted again")
-        Bedtime.sync(ctx, "repeat-call-end")
+        EventLog.log(ctx, "ring-through call $why: muted again")
+        Bedtime.sync(ctx, "ring-through-end")
+    }
+
+    /**
+     * The phone's audio mode changed (Android 12+). A phone call the user answers is re-posted
+     * before the mode switches, so "answered" is caught here: ringing -> in a call.
+     */
+    fun onAudioModeChanged(ctx: Context, mode: Int, showing: () -> List<StatusBarNotification>) {
+        val p = Prefs(ctx)
+        when (mode) {
+            // The phone app posts its call a moment BEFORE the mode turns to "ringtone", so that
+            // post looked like no ringing call: look at the call notifications again now.
+            AudioManager.MODE_RINGTONE -> {
+                val calls = showing().filter { it.packageName != ctx.packageName && it.notification.category == Notification.CATEGORY_CALL }
+                if (calls.isEmpty()) return
+                val st = Bedtime.evaluate(p)
+                calls.forEach { onPosted(ctx, it, st, p) }
+            }
+            AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION ->
+                if (p.ringThroughKey != null) stop(ctx, p, "answered")
+        }
     }
 
     private fun recentCalls(p: Prefs, now: Long): MutableMap<String, Long> {
@@ -131,14 +163,19 @@ object RepeatCalls {
         return "${sbn.packageName}|$who"
     }
 
-    /** An incoming (ringing) call, as opposed to an ongoing or missed-call notification. */
-    private fun isIncomingCall(sbn: StatusBarNotification): Boolean {
+    /**
+     * An incoming (ringing) call, as opposed to an ongoing or missed-call notification. The
+     * ColorOS phone app marks neither the call type nor a full-screen intent, but while a phone
+     * call rings the audio mode is "ringtone" (even when the ringer is silenced).
+     */
+    private fun isIncomingCall(ctx: Context, sbn: StatusBarNotification): Boolean {
         val n = sbn.notification
         if (n.category != Notification.CATEGORY_CALL) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val type = n.extras.getInt(Notification.EXTRA_CALL_TYPE, 0)
             if (type != 0) return type == Notification.CallStyle.CALL_TYPE_INCOMING
         }
-        return n.fullScreenIntent != null
+        return n.fullScreenIntent != null ||
+            ctx.getSystemService(AudioManager::class.java).mode == AudioManager.MODE_RINGTONE
     }
 }

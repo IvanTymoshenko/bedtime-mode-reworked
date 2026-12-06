@@ -1,5 +1,11 @@
 # Changelog — Bedtime Mode Reworked
 
+## 1.4.0
+- New: "Calls from" (Settings → Sound) picks whose calls ring through on the FIRST call: Nobody, Starred contacts, Chosen contacts (pick people in the app, no permission needed) or All contacts. Works for phone calls and calling apps like WhatsApp (matched by name there). Starred and All contacts ask for access to your contacts; nothing leaves the phone
+- "Repeat callers" is now its own switch, so you can let only chosen people through and keep spammers who call again and again out
+- Fixed: repeat callers didn't get through for regular phone calls on ColorOS (only for apps like WhatsApp)
+- Your current setup stays the same after updating: "Let calls through" on becomes Starred contacts + Repeat callers, off becomes Nobody
+
 ## 1.3.1
 - Fixed: some apps (Telegram especially) remove a notification while it's hidden, so it never came back in the morning. Now the app shows its own copy of it (title and text, tap opens the app), so nothing from the night gets lost
 - The app now follows your phone's auto-rotate setting instead of always rotating

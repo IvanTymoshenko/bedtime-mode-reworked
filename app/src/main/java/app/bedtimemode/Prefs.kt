@@ -37,10 +37,30 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("use_dnd", true)
         set(v) = sp.edit { putBoolean("use_dnd", v) }
 
-    /** Let calls from starred contacts and repeat callers ring through DND. */
-    var allowCalls: Boolean
-        get() = sp.getBoolean("allow_calls", true)
-        set(v) = sp.edit { putBoolean("allow_calls", v) }
+    /**
+     * Whose calls ring through while muted. Before 1.4 one switch, "allow_calls", meant starred
+     * contacts + repeat callers: until the new settings are saved, they follow it, so an update
+     * changes nothing.
+     */
+    var callsFrom: CallsFrom
+        get() = sp.getString("calls_from", null)?.let { runCatching { CallsFrom.valueOf(it) }.getOrNull() }
+            ?: if (legacyAllowCalls) CallsFrom.STARRED else CallsFrom.NOBODY
+        set(v) = sp.edit { putString("calls_from", v.name) }
+
+    /** Anyone who calls twice within 20 minutes rings through (see [RepeatCalls]). */
+    var repeatCallers: Boolean
+        get() = sp.getBoolean("repeat_callers", legacyAllowCalls)
+        set(v) = sp.edit { putBoolean("repeat_callers", v) }
+
+    /** [callsFrom] was picked in the new "Calls from" screen (not just carried over). */
+    val callsFromPicked get() = sp.contains("calls_from")
+
+    private val legacyAllowCalls get() = sp.getBoolean("allow_calls", true)
+
+    /** Contacts picked for [CallsFrom.CHOSEN]. */
+    var chosenContacts: List<ChosenContact>
+        get() = ChosenContact.listFrom(sp.getString("chosen_contacts", null))
+        set(v) = sp.edit { putString("chosen_contacts", ChosenContact.listToJson(v)) }
 
     /** End the session as soon as an alarm starts ringing (any clock app). */
     var endOnAlarm: Boolean

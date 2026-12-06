@@ -6,6 +6,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
+import android.os.Build
 import android.os.Handler
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -75,6 +76,15 @@ class BedtimeListenerService : NotificationListenerService() {
         getSystemService(AudioManager::class.java).run {
             alarmPlaying = activePlaybackConfigurations.any { it.isRingingAlarm() }
             registerAudioPlaybackCallback(playbackCallback, handler)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                stopModeListener()
+                val svc = this@BedtimeListenerService
+                val l = AudioManager.OnModeChangedListener { mode ->
+                    RepeatCalls.onAudioModeChanged(svc, mode) { runCatching { svc.activeNotifications.toList() }.getOrDefault(emptyList()) }
+                }
+                addOnModeChangedListener(mainExecutor, l)
+                modeListener = l
+            }
         }
         EventLog.log(this, "listener connected")
         val p = Prefs(this)
@@ -88,6 +98,7 @@ class BedtimeListenerService : NotificationListenerService() {
     override fun onListenerDisconnected() {
         instance = null
         runCatching { getSystemService(AudioManager::class.java).unregisterAudioPlaybackCallback(playbackCallback) }
+        stopModeListener()
         EventLog.log(this, "listener disconnected; requesting rebind")
         runCatching { requestRebind(component(this)) }
     }
@@ -96,6 +107,7 @@ class BedtimeListenerService : NotificationListenerService() {
         if (instance === this) instance = null
         handler.removeCallbacksAndMessages(null)
         runCatching { getSystemService(AudioManager::class.java).unregisterAudioPlaybackCallback(playbackCallback) }
+        stopModeListener()
         super.onDestroy()
     }
 
@@ -250,6 +262,17 @@ class BedtimeListenerService : NotificationListenerService() {
      * package), which is fine: "any alarm" is what ends bedtime.
      */
     private var alarmPlaying = false
+    /** Ringing -> in a call: a call that rang through was answered (see [RepeatCalls]). */
+    private var modeListener: Any? = null // AudioManager.OnModeChangedListener, Android 12+
+
+    private fun stopModeListener() {
+        val l = modeListener ?: return
+        modeListener = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { getSystemService(AudioManager::class.java).removeOnModeChangedListener(l as AudioManager.OnModeChangedListener) }
+        }
+    }
+
     private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
             val playing = configs.any { it.isRingingAlarm() }

@@ -48,9 +48,9 @@ Android 10+ phone, not just OPPO.
 
 - 🌙 **Hides notifications at night.** Nothing shows in the shade, no banners, no pop-ups.
 - 🔕 **Keeps the phone silent.** No sound or vibration. **Alarms still ring.** Optionally let calls
-  from starred contacts and repeat callers through: if the same person calls twice within 20
-  minutes (phone, WhatsApp, Telegram or any calling app), the second call rings and shows the
-  call screen.
+  through from starred contacts, people you pick, or all your contacts, and/or repeat callers
+  (the same person calling twice within 20 minutes). Works for phone calls and calling apps
+  like WhatsApp; the call rings and shows the call screen.
 - ☀️ **Gives everything back.** When bedtime ends (or when you turn it off), every hidden
   notification returns to the shade, untouched, with its buttons and actions still working.
 - 🌑 **Black & white screen** (Android 15+). Turns the screen grey during bedtime so it's less
@@ -170,10 +170,11 @@ back when bedtime ends. The app also keeps its own 7-day log of everything it hi
 **Does it drain the battery?** No. It does nothing until a notification arrives or bedtime starts
 or ends.
 
-**Can I still be reached in an emergency?** Alarms always ring. Turn on *Let calls through*: anyone
-who calls twice within 20 minutes gets through (phone, WhatsApp, Telegram or any calling app), with
-your ringtone and the call screen. On ColorOS, which contacts get through on the *first* call
-(e.g. starred) comes from the phone's own Settings → Do Not Disturb → Calls.
+**Can I still be reached in an emergency?** Alarms always ring. In Settings → Sound, *Calls from*
+picks who rings on the first call: starred contacts, people you choose in the app, or all contacts
+(phone, WhatsApp, Telegram or any calling app), with your ringtone and the call screen. *Repeat
+callers* separately lets anyone through who calls twice within 20 minutes; turn it off if spam
+callers keep trying.
 
 **I wake up at different times. Can bedtime end with my alarm?** Yes. Turn on *End when an alarm
 rings* and set the wake-up time to the latest you'd ever get up. Bedtime then ends whenever your

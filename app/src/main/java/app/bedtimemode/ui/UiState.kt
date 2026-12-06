@@ -17,6 +17,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.bedtimemode.Alarms
 import app.bedtimemode.Bedtime
 import app.bedtimemode.BedtimeListenerService
+import app.bedtimemode.CallsFrom
+import app.bedtimemode.Callers
+import app.bedtimemode.ChosenContact
 import app.bedtimemode.History
 import app.bedtimemode.Prefs
 import app.bedtimemode.SessionRecord
@@ -36,7 +39,11 @@ internal data class UiState(
     val endMinute: Int,
     val days: Set<DayOfWeek>,
     val useDnd: Boolean,
-    val allowCalls: Boolean,
+    val callsFrom: CallsFrom,
+    val callsFromPicked: Boolean,
+    val repeatCallers: Boolean,
+    val chosenContacts: List<ChosenContact>,
+    val contactsPermission: Boolean,
     val endOnAlarm: Boolean,
     val nextAlarm: Long?,
     val greyOnSchedule: Boolean,
@@ -59,7 +66,11 @@ internal fun readState(ctx: Context, p: Prefs) = UiState(
     endMinute = p.endMinute,
     days = p.days,
     useDnd = p.useDnd,
-    allowCalls = p.allowCalls,
+    callsFrom = p.callsFrom,
+    callsFromPicked = p.callsFromPicked,
+    repeatCallers = p.repeatCallers,
+    chosenContacts = p.chosenContacts,
+    contactsPermission = Callers.hasContactsPermission(ctx),
     endOnAlarm = p.endOnAlarm,
     nextAlarm = Alarms.nextUserAlarm(ctx),
     greyOnSchedule = p.greyOnSchedule,

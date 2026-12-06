@@ -18,6 +18,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import app.bedtimemode.Alarms
 import app.bedtimemode.Bedtime
 import app.bedtimemode.BedtimeListenerService
+import app.bedtimemode.CallsFrom
 import app.bedtimemode.Dnd
 import app.bedtimemode.Format
 import app.bedtimemode.Prefs
@@ -110,10 +113,26 @@ internal fun SoundCard(s: UiState, p: Prefs, ctx: Context, changed: () -> Unit) 
         SwitchRow("Mute sounds and vibration", "Alarms still ring", s.useDnd) {
             p.useDnd = it; changed()
         }
-        SwitchRow("Let calls through", "Starred contacts, or anyone who calls twice within 20 minutes", s.allowCalls) {
-            p.allowCalls = it; Dnd.refreshRule(ctx); changed()
+        var showCalls by remember { mutableStateOf(false) }
+        LinkRow("Calls from", callsSummary(s)) { showCalls = true }
+        // Not for a value carried over from the old "Let calls through" switch: no nagging after an update.
+        if (s.callsFromPicked && s.callsFrom.needsContacts && !s.contactsPermission) {
+            Text(
+                "Needs access to Contacts. Tap Calls from to allow it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
         }
+        SwitchRow("Repeat callers", "Anyone who calls twice within 20 minutes", s.repeatCallers) {
+            p.repeatCallers = it; Dnd.refreshRule(ctx); changed()
+        }
+        if (showCalls) CallsDialog(p, onDismiss = { showCalls = false; changed() })
     }
+}
+
+internal fun callsSummary(s: UiState): String = when (s.callsFrom) {
+    CallsFrom.CHOSEN -> "Chosen (${s.chosenContacts.size})"
+    else -> s.callsFrom.label
 }
 
 /** Ends bedtime when any alarm starts ringing; the wake-up time stays as the latest end. */
