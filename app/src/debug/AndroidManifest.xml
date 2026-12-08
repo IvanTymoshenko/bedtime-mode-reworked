@@ -5,5 +5,9 @@
         <receiver
             android:name="app.bedtimemode.DebugCallReceiver"
             android:exported="true" />
+        <!-- Debug only: test notifications the listener hides (see DebugNotifyReceiver). -->
+        <receiver
+            android:name="app.bedtimemode.DebugNotifyReceiver"
+            android:exported="true" />
     </application>
 </manifest>

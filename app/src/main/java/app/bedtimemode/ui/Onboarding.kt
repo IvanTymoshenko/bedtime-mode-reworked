@@ -44,7 +44,7 @@ import app.bedtimemode.Format
 import app.bedtimemode.Prefs
 import app.bedtimemode.Setup
 
-private enum class Step { WELCOME, LISTENER, DND, NOTIFICATIONS, BATTERY, BUILT_IN, TILE, SCHEDULE }
+private enum class Step { WELCOME, LISTENER, DND, NOTIFICATIONS, USAGE, BATTERY, BUILT_IN, TILE, SCHEDULE }
 
 /** First-run wizard: one permission per screen, each with plain instructions. */
 @Composable
@@ -137,8 +137,14 @@ fun Onboarding(onDone: () -> Unit) {
                         }, next)
                     }
 
+                    Step.USAGE -> StepBody(
+                        title = "4. Usage access",
+                        text = USAGE_WHY + "\n\nTap the button, then turn on \"Bedtime Mode Reworked\".",
+                        done = setup.usageAccess,
+                    ) { GrantOrNext(setup.usageAccess, "Open usage access", { Setup.openUsageAccessSettings(ctx) }, next) }
+
                     Step.BATTERY -> StepBody(
-                        title = "4. Keep it running at night",
+                        title = "5. Keep it running at night",
                         text = "Phones (especially OPPO, OnePlus, Xiaomi, Samsung) close background apps to " +
                             "save battery. That would stop Bedtime Mode Reworked in the middle of the night.",
                         done = setup.battery,
@@ -158,7 +164,7 @@ fun Onboarding(onDone: () -> Unit) {
                     }
 
                     Step.BUILT_IN -> StepBody(
-                        title = "5. Turn off the phone's own Bedtime",
+                        title = "6. Turn off the phone's own Bedtime",
                         text = "If your phone's built-in Bedtime / Do Not Disturb schedules are on, they can " +
                             "fight with this app. Turn off their schedules:\n\n" +
                             "• Digital Wellbeing → Bedtime mode → Bedtime routine → None\n" +
@@ -172,7 +178,7 @@ fun Onboarding(onDone: () -> Unit) {
                     }
 
                     Step.TILE -> StepBody(
-                        title = "6. Quick Settings button",
+                        title = "7. Quick Settings button",
                         text = "Add a \"Bedtime\" button to the Quick Settings panel (swipe down from the top-right) " +
                             "to turn it on or off anytime, regardless of the schedule.",
                     ) {
@@ -187,7 +193,7 @@ fun Onboarding(onDone: () -> Unit) {
                         val start = remember(key) { prefs.startMinute }
                         val end = remember(key) { prefs.endMinute }
                         StepBody(
-                            title = "7. Your bedtime",
+                            title = "8. Your bedtime",
                             text = "Bedtime turns on and off automatically every day. You can change days and " +
                                 "more later.",
                         ) {
@@ -242,4 +248,42 @@ private fun HintCard(title: String, body: String, action: @Composable () -> Unit
             action()
         }
     }
+}
+
+/** Why the app asks for usage access; shared by onboarding and the pop-up for existing users. */
+internal const val USAGE_WHY =
+    "When you read a message during bedtime, its app clears the notification. Usage access lets " +
+        "Bedtime Mode Reworked see that you opened that app, so the message doesn't come back in the " +
+        "morning as a copy.\n\nOnly the time you opened each app is checked, on the phone. Nothing is " +
+        "stored or sent anywhere."
+
+/**
+ * Users who set up before usage access existed are asked once after updating; "Not now" asks
+ * again in a week. The Permissions card keeps showing it until it's on.
+ */
+@Composable
+fun UsageAccessPrompt(blocked: Boolean) {
+    val ctx = LocalContext.current
+    val prefs = remember { Prefs(ctx) }
+    var granted by remember { mutableStateOf(app.bedtimemode.AppUsage.hasAccess(ctx)) }
+    var hidden by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        granted = app.bedtimemode.AppUsage.hasAccess(ctx)
+        onPauseOrDispose { }
+    }
+    val later = System.currentTimeMillis() - prefs.usageAskLaterAt < app.bedtimemode.Updater.REMIND_EVERY
+    if (blocked || granted || hidden || later || !prefs.onboardingDone) return
+    val notNow = {
+        prefs.usageAskLaterAt = System.currentTimeMillis()
+        hidden = true
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = notNow,
+        title = { Text("New: allow usage access") },
+        text = { Text(USAGE_WHY) },
+        confirmButton = {
+            Button(onClick = { hidden = true; Setup.openUsageAccessSettings(ctx) }) { Text("Allow") }
+        },
+        dismissButton = { TextButton(onClick = notNow) { Text("Not now") } },
+    )
 }

@@ -65,6 +65,9 @@ class BedtimeListenerService : NotificationListenerService() {
         /** Delay between a release and checking that everything came back. */
         private const val VERIFY_DELAY_MS = 15_000L
         private const val MAX_ATTEMPTS = 3
+
+        /** Channel of debug-only test notifications (see DebugNotifyReceiver). */
+        const val DEBUG_TEST_CHANNEL = "debug_test"
     }
 
     private val handler by lazy { Handler(mainLooper) }
@@ -121,8 +124,12 @@ class BedtimeListenerService : NotificationListenerService() {
 
     // ---------- Incoming notifications ----------
 
+    /** Debug builds: our own test notifications (DebugNotifyReceiver) are treated like any app's. */
+    private fun isOwn(sbn: StatusBarNotification) =
+        sbn.packageName == packageName && !(BuildConfig.DEBUG && sbn.notification.channelId == DEBUG_TEST_CHANNEL)
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName == packageName) return
+        if (isOwn(sbn)) return
         val p = Prefs(this)
         val st = Bedtime.evaluate(p)
         // Self-heal if an alarm was missed (e.g. the app got killed by the OEM).
@@ -172,7 +179,7 @@ class BedtimeListenerService : NotificationListenerService() {
     private fun shouldHold(sbn: StatusBarNotification, p: Prefs): Boolean {
         val n = sbn.notification
         return when {
-            sbn.packageName == packageName -> false
+            isOwn(sbn) -> false
             sbn.packageName in p.allowedPackages -> false
             !p.hideSystem && isSystemSource(sbn.packageName) -> false
             sbn.isOngoing -> false
@@ -247,7 +254,7 @@ class BedtimeListenerService : NotificationListenerService() {
             return
         }
         if (attempt > MAX_ATTEMPTS) {
-            Returns.lost(this, p, todo)
+            Returns.lost(this, p, todo, runCatching { activeNotifications.toList() }.getOrDefault(emptyList()))
             return
         }
         resnooze(todo, "notifications (attempt $attempt)")

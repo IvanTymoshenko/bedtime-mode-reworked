@@ -182,7 +182,7 @@ private fun UpdateDialog(r: Release, onLater: () -> Unit) {
  * again sooner).
  */
 @Composable
-fun UpdatePrompt(forceCheck: Boolean, onShown: () -> Unit) {
+fun UpdatePrompt(forceCheck: Boolean, onShown: () -> Unit): Boolean {
     val ctx = LocalContext.current
     val p = remember { Prefs(ctx) }
     var release by remember { mutableStateOf<Release?>(Updater.cached(ctx)) }
@@ -196,9 +196,9 @@ fun UpdatePrompt(forceCheck: Boolean, onShown: () -> Unit) {
         if (forceCheck) onShown()
     }
 
-    val r = release ?: return
+    val r = release ?: return false
     val snoozed = p.updateLaterVersion == r.version && System.currentTimeMillis() - p.updateLaterAt < Updater.REMIND_EVERY
-    if (hidden || (snoozed && !forced)) return
+    if (hidden || (snoozed && !forced)) return false
     LaunchedEffect(r.version) { Updater.clearNotification(ctx) }
     UpdateDialog(r) {
         p.updateLaterVersion = r.version
@@ -206,6 +206,7 @@ fun UpdatePrompt(forceCheck: Boolean, onShown: () -> Unit) {
         hidden = true
         forced = false
     }
+    return true
 }
 
 private sealed interface CheckResult {

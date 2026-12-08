@@ -6,7 +6,15 @@ import android.service.notification.StatusBarNotification
 import org.json.JSONObject
 import java.io.File
 
-data class HeldItem(val time: Long, val pkg: String, val title: String, val text: String, val key: String = "")
+/** [noCopy]: a group summary or a media player, never worth a morning copy (see [LostCopies]). */
+data class HeldItem(
+    val time: Long,
+    val pkg: String,
+    val title: String,
+    val text: String,
+    val key: String = "",
+    val noCopy: Boolean = false,
+)
 
 /**
  * The app's own copy of every notification it hides (on-device only), so nothing can be missed
@@ -18,18 +26,22 @@ object HeldLog {
 
     private fun file(ctx: Context) = File(ctx.filesDir, "held_log.jsonl")
 
-    @Synchronized
-    fun add(ctx: Context, sbn: StatusBarNotification) {
+    /** (pkg, title, text) as stored here, to recognise the same notification under another key. */
+    fun identity(sbn: StatusBarNotification): Triple<String, String, String> {
         val ex = sbn.notification.extras
         val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT))
             ?.toString().orEmpty()
+        return Triple(sbn.packageName, title.take(200), text.take(1000))
+    }
+
+    @Synchronized
+    fun add(ctx: Context, sbn: StatusBarNotification) {
+        val (_, title, text) = identity(sbn)
         // Group summaries usually have no content of their own; their children are logged.
         if (title.isBlank() && text.isBlank()) return
-        val line = JSONObject()
-            .put("t", System.currentTimeMillis()).put("p", sbn.packageName).put("k", sbn.key)
-            .put("ti", title.take(200)).put("tx", text.take(1000))
-            .toString()
+        val line = HeldItem(System.currentTimeMillis(), sbn.packageName, title, text, sbn.key, isNoCopy(sbn))
+            .toJson()
         runCatching { file(ctx).appendText(line + "\n") }
     }
 
@@ -41,7 +53,7 @@ object HeldLog {
         val items = f.readLines().mapNotNull { l ->
             runCatching {
                 val o = JSONObject(l)
-                HeldItem(o.getLong("t"), o.getString("p"), o.optString("ti"), o.optString("tx"), o.optString("k"))
+                HeldItem(o.getLong("t"), o.getString("p"), o.optString("ti"), o.optString("tx"), o.optString("k"), o.optBoolean("nc"))
             }.getOrNull()
         }.filter { it.time >= cutoff }
         val kept = items.takeLast(MAX)
@@ -51,6 +63,17 @@ object HeldLog {
         return kept.asReversed()
     }
 
-    private fun HeldItem.toJson() =
-        JSONObject().put("t", time).put("p", pkg).put("k", key).put("ti", title).put("tx", text).toString()
+    private fun HeldItem.toJson() = JSONObject().put("t", time).put("p", pkg).put("k", key).put("ti", title).put("tx", text)
+        .apply { if (noCopy) put("nc", true) }.toString()
+
+    /**
+     * Group summaries repeat the messages under them (a copy of both = duplicates), and media
+     * players drop their notification when playback stops; neither is a lost message.
+     */
+    private fun isNoCopy(sbn: StatusBarNotification): Boolean {
+        val n = sbn.notification
+        return n.flags and Notification.FLAG_GROUP_SUMMARY != 0 ||
+            n.category == Notification.CATEGORY_TRANSPORT ||
+            n.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
+    }
 }

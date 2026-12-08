@@ -15,6 +15,8 @@ data class SetupState(
     val exactAlarm: Boolean,
     val battery: Boolean,
     val postNotifications: Boolean,
+    /** Optional but on by default: skips morning copies of notifications already read. */
+    val usageAccess: Boolean,
 )
 
 /** Permission checks and the settings screens to grant them. */
@@ -25,6 +27,7 @@ object Setup {
         exactAlarm = Alarms.canExact(ctx),
         battery = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName),
         postNotifications = StatusNotification.canPost(ctx),
+        usageAccess = AppUsage.hasAccess(ctx),
     )
 
     /** Ask the system to add the Bedtime tile to Quick Settings (Android 13+ shows a one-tap dialog). */
@@ -70,6 +73,13 @@ object Setup {
         } else null
         launch(ctx, *listOfNotNull(detail, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)).toTypedArray())
     }
+
+    /** Usage access has no per-app page on every phone; the list is the fallback. */
+    fun openUsageAccessSettings(ctx: Context) = launch(
+        ctx,
+        Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, pkgUri(ctx)),
+        Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
+    )
 
     fun openDndSettings(ctx: Context) =
         launch(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))

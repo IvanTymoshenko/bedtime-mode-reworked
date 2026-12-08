@@ -1,5 +1,10 @@
 # Changelog — Bedtime Mode Reworked
 
+## 1.4.1
+- Fixed: in the morning, messages you had already read during bedtime came back as copies, and some came back twice. Copies are now only made for notifications that were really lost
+- New permission "Usage access" (asked once after updating, and in the first-run setup): lets the app see that you opened an app during bedtime, so what you read there doesn't come back. Only the time you opened each app is checked, on the phone; nothing is stored or sent
+- Group summaries (e.g. Gmail's bundle header) and music player notifications no longer come back as copies
+
 ## 1.4.0
 - New: "Calls from" (Settings → Sound) picks whose calls ring through on the FIRST call: Nobody, Starred contacts, Chosen contacts (pick people in the app, no permission needed) or All contacts. Works for phone calls and calling apps like WhatsApp (matched by name there). Starred and All contacts ask for access to your contacts; nothing leaves the phone
 - "Repeat callers" is now its own switch, so you can let only chosen people through and keep spammers who call again and again out

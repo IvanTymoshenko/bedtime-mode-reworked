@@ -34,7 +34,7 @@ object Diagnostics {
             appendLine("override=${p.overrideMode} until=${fmt(p.overrideUntil)}")
             appendLine()
             appendLine("== Permissions ==")
-            appendLine("listener=${setup.listener} dnd=${setup.dnd} exactAlarm=${setup.exactAlarm} battery=${setup.battery} notifications=${setup.postNotifications}")
+            appendLine("listener=${setup.listener} dnd=${setup.dnd} exactAlarm=${setup.exactAlarm} battery=${setup.battery} notifications=${setup.postNotifications} usageAccess=${setup.usageAccess}")
             appendLine()
             appendLine("== Last nights ==")
             for (r in History.read(p).take(14)) {

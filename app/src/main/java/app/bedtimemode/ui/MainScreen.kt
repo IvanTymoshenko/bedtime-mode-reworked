@@ -73,7 +73,8 @@ fun MainScreen(showUpdate: Boolean = false, onUpdateShown: () -> Unit = {}) {
     }) { pad ->
         BoxWithConstraints(Modifier.padding(pad).fillMaxSize()) {
             val status: @Composable () -> Unit = {
-                UpdatePrompt(forceCheck = showUpdate, onShown = onUpdateShown)
+                val updateShown = UpdatePrompt(forceCheck = showUpdate, onShown = onUpdateShown)
+                UsageAccessPrompt(blocked = updateShown)
                 StatusCard(s, ctx, onToggle = { Bedtime.toggle(ctx) })
                 HistoryCard(s, ctx, onShowHeld = { showHeld = true }, onShowAll = { showHistory = true }, onSession = { sessionDetail = it })
             }

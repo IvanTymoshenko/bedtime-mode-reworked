@@ -13,6 +13,9 @@ import java.util.concurrent.ConcurrentHashMap
  * Some apps (Telegram especially) cancel or replace a notification while it is snoozed; Android
  * then drops it for good and it never comes back. For those, post our own copy (title + text from
  * [HeldLog]) that opens the original app, so the message isn't silently lost.
+ *
+ * Apps also clear notifications the user has already read (opened the app during bedtime), and
+ * group summaries / media players disappear on their own: those get no copy (see [plan]).
  */
 object LostCopies {
     private const val CHANNEL = "lost_copies"
@@ -29,19 +32,57 @@ object LostCopies {
         taps.remove(key)
     }
 
-    fun post(ctx: Context, keys: Set<String>) {
+    /** Why a not-back notification gets no copy; null = post one. */
+    enum class Skip(val why: String) {
+        SUMMARY_OR_MEDIA("group summary or media"),
+        OPENED("app opened after it was hidden"),
+        BACK("same one is back in the shade"),
+        DUPLICATE("same title and text as another copy"),
+    }
+
+    /**
+     * Decides which lost notifications deserve a copy. [opened] = when each app was last opened
+     * (null without usage access: then that check is skipped). [shown] = (pkg, title, text) of
+     * what is in the shade now.
+     */
+    internal fun plan(
+        items: List<HeldItem>,
+        opened: Map<String, Long>?,
+        shown: Set<Triple<String, String, String>>,
+    ): List<Pair<HeldItem, Skip?>> {
+        val seen = HashSet<Triple<String, String, String>>()
+        return items.map { item ->
+            val id = Triple(item.pkg, item.title, item.text)
+            item to when {
+                item.noCopy -> Skip.SUMMARY_OR_MEDIA
+                opened != null && (opened[item.pkg] ?: 0L) > item.time -> Skip.OPENED
+                id in shown -> Skip.BACK
+                !seen.add(id) -> Skip.DUPLICATE
+                else -> null
+            }
+        }
+    }
+
+    /** [active] = notifications in the shade now, to skip any that are already back. */
+    fun post(ctx: Context, keys: Set<String>, active: Collection<StatusBarNotification>) {
         if (keys.isEmpty() || !StatusNotification.canPost(ctx)) {
             keys.forEach(::forget)
             return
         }
+        val byKey = HeldLog.read(ctx).groupBy { it.key }
+        // Newest entry per key; oldest first, so a duplicate keeps the earliest copy.
+        val items = keys.mapNotNull { byKey[it]?.firstOrNull() }.sortedBy { it.time }
+        val opened = items.minOfOrNull { it.time }?.let { AppUsage.lastOpened(ctx, it) }
+        val shown = active.mapTo(HashSet()) { HeldLog.identity(it) }
         val nm = ctx.getSystemService(NotificationManager::class.java)
         ensureChannel(nm)
-        val byKey = HeldLog.read(ctx).groupBy { it.key }
         var posted = 0
-        for (key in keys) {
-            val item = byKey[key]?.firstOrNull() // newest first
-            val tap = taps.remove(key) ?: launchIntent(ctx, History.pkgOf(key))
-            if (item == null) continue // group summary or nothing to show
+        for ((item, skip) in plan(items, opened, shown)) {
+            val tap = taps.remove(item.key) ?: launchIntent(ctx, item.pkg)
+            if (skip != null) {
+                EventLog.log(ctx, "no copy for ${item.key}: ${skip.why}")
+                continue
+            }
             val app = appLabel(ctx, item.pkg)
             val n = Notification.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_bedtime)
@@ -55,10 +96,11 @@ object LostCopies {
                 .setGroup(GROUP)
                 .apply { if (tap != null) setContentIntent(tap) }
                 .build()
-            runCatching { nm.notify(key, ID, n) }
+            runCatching { nm.notify(item.key, ID, n) }
                 .onSuccess { posted++ }
-                .onFailure { Log.w(TAG, "copy failed for $key", it) }
+                .onFailure { Log.w(TAG, "copy failed for ${item.key}", it) }
         }
+        keys.forEach(::forget)
         if (posted > 1) {
             val summary = Notification.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_bedtime)
@@ -69,7 +111,8 @@ object LostCopies {
                 .build()
             runCatching { nm.notify(SUMMARY_ID, summary) }
         }
-        EventLog.log(ctx, "posted $posted copies of ${keys.size} not-back notifications")
+        val usage = if (opened == null) " (no usage access)" else ""
+        EventLog.log(ctx, "posted $posted copies of ${keys.size} not-back notifications$usage")
     }
 
     private const val ID = 100

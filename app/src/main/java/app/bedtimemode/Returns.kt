@@ -51,12 +51,12 @@ object Returns {
     }
 
     /** Gave up on [keys] after several release attempts; remembered so the UI can show them. */
-    fun lost(ctx: Context, p: Prefs, keys: Set<String>) {
+    fun lost(ctx: Context, p: Prefs, keys: Set<String>, active: Collection<StatusBarNotification>) {
         if (keys.isEmpty()) return
         p.pendingReturnKeys = p.pendingReturnKeys - keys
         History.updateLatest(p) { it.copy(missing = (it.missing + keys).distinct()) }
         for (k in keys) EventLog.log(ctx, "not back $k")
-        LostCopies.post(ctx, keys)
+        LostCopies.post(ctx, keys, active)
     }
 
     private const val MAX_PENDING = 500

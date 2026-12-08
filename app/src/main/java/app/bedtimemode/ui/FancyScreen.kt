@@ -106,7 +106,8 @@ fun FancyScreen(showUpdate: Boolean = false, onUpdateShown: () -> Unit = {}) {
                 }
             }
             val rest: @Composable () -> Unit = {
-                UpdatePrompt(forceCheck = showUpdate, onShown = onUpdateShown)
+                val updateShown = UpdatePrompt(forceCheck = showUpdate, onShown = onUpdateShown)
+                UsageAccessPrompt(blocked = updateShown)
                 if (!setupOk) SetupNeededTile { showSettings = true }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     HeldTile(s, ctx, Modifier.weight(1f)) { showHeld = true }

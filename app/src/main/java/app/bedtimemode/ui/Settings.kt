@@ -40,7 +40,7 @@ import app.bedtimemode.Setup
  */
 
 internal fun setupOk(s: UiState) =
-    s.setup.let { it.listener && it.dnd && it.exactAlarm && it.battery && it.postNotifications } && s.listenerConnected
+    s.setup.let { it.listener && it.dnd && it.exactAlarm && it.battery && it.postNotifications && it.usageAccess } && s.listenerConnected
 
 /** A titled card that groups related settings. */
 @Composable
@@ -227,6 +227,7 @@ internal fun PermissionsCard(s: UiState, ctx: Context) {
         PermissionRow("Alarms & reminders", "To start and stop on time", su.exactAlarm) { Setup.openExactAlarmSettings(ctx) }
         PermissionRow("Notifications", "For the \"Bedtime is on\" notice", su.postNotifications) { Setup.openAppNotificationSettings(ctx) }
         PermissionRow("No battery limits", "So it keeps running at night", su.battery) { Setup.requestBatteryExemption(ctx) }
+        PermissionRow("Usage access", "So messages you already read don't come back", su.usageAccess) { Setup.openUsageAccessSettings(ctx) }
         TextButton(onClick = { Setup.openAppDetails(ctx) }) { Text("Open App info") }
     }
 }

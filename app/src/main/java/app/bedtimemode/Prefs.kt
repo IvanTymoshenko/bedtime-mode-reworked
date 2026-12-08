@@ -161,6 +161,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("onboarding_done", false)
         set(v) = sp.edit { putBoolean("onboarding_done", v) }
 
+    /** "Not now" on the usage-access pop-up (shown to users who set up before 1.4.1). */
+    var usageAskLaterAt: Long
+        get() = sp.getLong("usage_ask_later_at", 0L)
+        set(v) = sp.edit { putLong("usage_ask_later_at", v) }
+
     var lastUpdateCheck: Long
         get() = sp.getLong("last_update_check", 0L)
         set(v) = sp.edit { putLong("last_update_check", v) }
