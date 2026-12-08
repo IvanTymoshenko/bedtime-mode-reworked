@@ -69,6 +69,8 @@ Android 10+ phone, not just OPPO.
 - 📜 **History**: what was hidden each night, by app, how much came back, and what didn't (with
   its text). The app also keeps its own on-device copy of everything it hid for 7 days, so you can
   never miss anything. After each night it checks that everything came back and retries if not.
+  If an app removed a notification during the night, you get a copy of it in the morning. Messages
+  you already read (you opened that app during bedtime) don't come back, and nothing comes back twice.
 - ✅ **Allowed apps** that are never hidden, plus an option to hide or show system notifications.
 - 🎨 **Two looks.** *Fancy*: a dark screen with a 24-hour dial you drag to set your bedtime,
   everything in big rounded tiles, and 8 accent colours to choose from. *Classic*: simple Material
@@ -119,6 +121,7 @@ Android 10+ phone, not just OPPO.
 | **Notification access** | To hide notifications at night and bring them back. Nothing is read, stored online or sent anywhere. |
 | **Do Not Disturb access** | To keep the phone silent. Usually granted automatically with the step above. |
 | **Notifications** | For the "Bedtime is on" notice and update alerts. |
+| **Usage access** | So messages you already read during bedtime don't come back in the morning. Only checks when you opened each app, on the phone. |
 | **Unrestricted battery** | So the phone doesn't stop the app in the middle of the night. |
 | **Turn off the phone's own Bedtime / DND schedules** | So they don't fight with this app. |
 | **Quick Settings tile** | One-tap on/off from the top-right swipe-down panel. |
