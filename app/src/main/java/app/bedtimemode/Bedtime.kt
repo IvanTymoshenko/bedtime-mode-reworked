@@ -79,6 +79,33 @@ object Bedtime {
 
     private fun ZonedDateTime.toEpochMs() = toInstant().toEpochMilli()
 
+    /**
+     * After the bedtime times or days change: a manual "Turn off for tonight" or "Turn on now"
+     * stays, moved onto the new times. A pause covers the night running now under the new times,
+     * or the next one if it starts before the pause would have ended; manual ON lasts until the
+     * end of the next night again. Returns NONE when there is nothing left to override.
+     */
+    fun overrideAfterScheduleChange(cfg: ScheduleConfig, mode: OverrideMode, until: Long, now: ZonedDateTime): Pair<OverrideMode, Long> {
+        val none = OverrideMode.NONE to 0L
+        if (until <= now.toEpochMs()) return none
+        return when (mode) {
+            OverrideMode.NONE -> none
+            OverrideMode.OFF -> {
+                val end = Schedule.sessionAt(cfg, now)?.second
+                    ?: Schedule.nextStart(cfg, now)?.takeIf { it.toEpochMs() < until }
+                        ?.plusMinutes(Schedule.durationMinutes(cfg).toLong())
+                end?.let { OverrideMode.OFF to it.toEpochMs() } ?: none
+            }
+            OverrideMode.ON -> manualOnUntil(cfg, now)?.let { OverrideMode.ON to it } ?: none
+        }
+    }
+
+    /** Call after the user changed the bedtime times or days (then [sync]). */
+    fun scheduleChanged(p: Prefs) {
+        val (mode, until) = overrideAfterScheduleChange(config(p), p.overrideMode, p.overrideUntil, zoned(System.currentTimeMillis()))
+        if (mode == OverrideMode.NONE) p.clearOverride() else p.setOverride(mode, until)
+    }
+
     /** Manual ON from the app / tile / notification. If a scheduled night was paused, this resumes it. */
     fun startNow(ctx: Context) {
         val p = Prefs(ctx)
@@ -102,6 +129,7 @@ object Bedtime {
     @Synchronized
     fun sync(ctx: Context, reason: String) {
         val app = ctx.applicationContext
+        Format.refresh(app)
         val p = Prefs(app)
         val now = System.currentTimeMillis()
         if (p.overrideMode != OverrideMode.NONE && p.overrideUntil <= now) p.clearOverride()
@@ -145,7 +173,9 @@ object Bedtime {
         StatusNotification.update(app, st, p)
         BedtimeTileService.refresh(app)
         GreyTileService.refresh(app)
-        Updater.maybeCheckInBackground(app)
-        if (!st.active) Updater.notifyIfPending(app)
+        if (BuildConfig.SELF_UPDATE) {
+            Updater.maybeCheckInBackground(app)
+            if (!st.active) Updater.notifyIfPending(app)
+        }
     }
 }

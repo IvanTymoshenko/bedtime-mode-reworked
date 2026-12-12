@@ -73,13 +73,14 @@ fun MainScreen(showUpdate: Boolean = false, onUpdateShown: () -> Unit = {}) {
     }) { pad ->
         BoxWithConstraints(Modifier.padding(pad).fillMaxSize()) {
             val status: @Composable () -> Unit = {
+                // First thing on screen, so a half-finished setup is never missed.
+                if (!setupOk(s)) PermissionsCard(s, ctx)
                 val updateShown = UpdatePrompt(forceCheck = showUpdate, onShown = onUpdateShown)
                 UsageAccessPrompt(blocked = updateShown)
                 StatusCard(s, ctx, onToggle = { Bedtime.toggle(ctx) })
                 HistoryCard(s, ctx, onShowHeld = { showHeld = true }, onShowAll = { showHistory = true }, onSession = { sessionDetail = it })
             }
             val settings: @Composable () -> Unit = {
-                if (!setupOk(s)) PermissionsCard(s, ctx)
                 ScheduleCard(s, ctx, prefs, changed)
                 SettingsSections(s, prefs, ctx, changed, onApps = { showApps = true })
                 LookCard(s, prefs, fancy = false)
@@ -160,10 +161,11 @@ private fun StatusCard(s: UiState, ctx: Context, onToggle: () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ScheduleCard(s: UiState, ctx: Context, p: Prefs, settingsChanged: () -> Unit) {
-    // A new schedule replaces any manual on/off that was based on the old one.
-    val changed = { p.clearOverride(); settingsChanged() }
+    // A manual on/off ("Turn off for tonight") stays, moved onto the new times; switching the
+    // schedule itself on or off starts fresh.
+    val changed = { Bedtime.scheduleChanged(p); settingsChanged() }
     SectionCard("Schedule") {
-        SwitchRow("Turn on automatically", null, s.scheduleEnabled) { p.scheduleEnabled = it; changed() }
+        SwitchRow("Turn on automatically", null, s.scheduleEnabled) { p.scheduleEnabled = it; p.clearOverride(); settingsChanged() }
         Row(Modifier.fillMaxWidth()) {
             TimeField("Starts", s.startMinute, Modifier.weight(1f)) { pickTime(ctx, s.startMinute) { m -> p.startMinute = m; changed() } }
             TimeField("Ends", s.endMinute, Modifier.weight(1f)) { pickTime(ctx, s.endMinute) { m -> p.endMinute = m; changed() } }
@@ -189,7 +191,7 @@ private fun ScheduleCard(s: UiState, ctx: Context, p: Prefs, settingsChanged: ()
 private fun TimeField(label: String, minute: Int, modifier: Modifier, onClick: () -> Unit) {
     Column(modifier.clickable(onClick = onClick).padding(vertical = 8.dp)) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(Format.minute(minute), style = MaterialTheme.typography.displaySmall)
+        BigTime(Format.minute(minute), MaterialTheme.typography.displaySmall.fontSize, weight = FontWeight.Normal)
     }
 }
 

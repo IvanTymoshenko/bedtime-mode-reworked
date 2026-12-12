@@ -69,8 +69,8 @@ fun FancyScreen(showUpdate: Boolean = false, onUpdateShown: () -> Unit = {}) {
     var showSettings by remember { mutableStateOf(false) }
     var sessionDetail by remember { mutableStateOf<SessionRecord?>(null) }
     val changed: () -> Unit = { Bedtime.sync(ctx, "settings") }
-    // A new schedule replaces any manual on/off that was based on the old one.
-    val scheduleChanged: () -> Unit = { prefs.clearOverride(); changed() }
+    // A manual on/off ("Turn off for tonight") stays, moved onto the new times.
+    val scheduleChanged: () -> Unit = { Bedtime.scheduleChanged(prefs); changed() }
 
     val setupOk = setupOk(s)
 
@@ -88,6 +88,8 @@ fun FancyScreen(showUpdate: Boolean = false, onUpdateShown: () -> Unit = {}) {
                         colors = IconButtonDefaults.iconButtonColors(containerColor = F.surface, contentColor = F.muted),
                     ) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
                 }
+                // First thing on screen, so a half-finished setup is never missed.
+                if (!setupOk) SetupNeededTile { showSettings = true }
             }
             val hero: @Composable () -> Unit = {
                 HeroTile(s, prefs, onToggle = { Bedtime.toggle(ctx) }, onCommit = scheduleChanged)
@@ -108,7 +110,6 @@ fun FancyScreen(showUpdate: Boolean = false, onUpdateShown: () -> Unit = {}) {
             val rest: @Composable () -> Unit = {
                 val updateShown = UpdatePrompt(forceCheck = showUpdate, onShown = onUpdateShown)
                 UsageAccessPrompt(blocked = updateShown)
-                if (!setupOk) SetupNeededTile { showSettings = true }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     HeldTile(s, ctx, Modifier.weight(1f)) { showHeld = true }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -197,7 +198,7 @@ private fun TimeTile(label: String, minute: Int, modifier: Modifier, onClick: ()
         Column(Modifier.heightIn(min = 108.dp).padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Label(label)
             Spacer(Modifier.height(16.dp))
-            Text(Format.minute(minute), fontSize = 34.sp, fontWeight = FontWeight.Bold)
+            BigTime(Format.minute(minute), 34.sp)
         }
     }
 }

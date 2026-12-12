@@ -1,5 +1,6 @@
 package app.bedtimemode.ui
 
+import app.bedtimemode.Format
 import android.app.TimePickerDialog
 import android.content.Context
 import android.content.SharedPreferences
@@ -57,7 +58,12 @@ internal data class UiState(
     val history: List<SessionRecord>,
 )
 
-internal fun readState(ctx: Context, p: Prefs) = UiState(
+internal fun readState(ctx: Context, p: Prefs): UiState {
+    Format.refresh(ctx)
+    return readStateNow(ctx, p)
+}
+
+private fun readStateNow(ctx: Context, p: Prefs) = UiState(
     status = Bedtime.evaluate(p),
     setup = Setup.state(ctx),
     listenerConnected = BedtimeListenerService.isConnected,
@@ -120,5 +126,5 @@ internal fun rememberUiState(prefs: Prefs): UiState {
 
 
 internal fun pickTime(ctx: Context, current: Int, onPicked: (Int) -> Unit) {
-    TimePickerDialog(ctx, { _, h, m -> onPicked(h * 60 + m) }, current / 60, current % 60, true).show()
+    TimePickerDialog(ctx, { _, h, m -> onPicked(h * 60 + m) }, current / 60, current % 60, android.text.format.DateFormat.is24HourFormat(ctx)).show()
 }

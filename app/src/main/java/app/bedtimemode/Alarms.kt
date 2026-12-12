@@ -47,12 +47,17 @@ object Alarms {
         val target = at + 500 // just past the boundary
         val remaining = target - now
         when {
-            remaining <= 90_000 -> {
+            // setAlarmClock needs the exact-alarm permission (asked for in the Play build).
+            remaining <= 90_000 && canExact(ctx) -> {
                 val show = PendingIntent.getActivity(
                     ctx, 2, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
                 )
                 am.setAlarmClock(AlarmManager.AlarmClockInfo(maxOf(target, now + 1_000), show), pi)
                 Log.i(TAG, "alarm: final at ${Instant.ofEpochMilli(target)}")
+            }
+            remaining <= 90_000 -> {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pi)
+                Log.i(TAG, "alarm: final (inexact, no permission) at ${Instant.ofEpochMilli(target)}")
             }
             else -> {
                 val checkpoint = now + remaining / 2

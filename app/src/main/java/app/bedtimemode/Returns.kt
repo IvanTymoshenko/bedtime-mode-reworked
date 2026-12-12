@@ -17,7 +17,7 @@ object Returns {
     fun startSession(ctx: Context, p: Prefs, now: Long, reason: String) {
         p.sessionStartedAt = now
         p.heldKeys = emptySet()
-        EventLog.log(ctx, "session start ($reason), ends ${p.sessionEndsAt.let { if (it == Bedtime.FOREVER) "never" else Format.dayTime(it) }}")
+        EventLog.log(ctx, "session start ($reason), ends ${p.sessionEndsAt.let { if (it == Bedtime.FOREVER) "never" else Format.logDayTime(it) }}")
     }
 
     /** Called after a successful snooze. Re-holding the same key (an update) counts once. */

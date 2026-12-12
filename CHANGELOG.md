@@ -1,5 +1,11 @@
 # Changelog — Bedtime Mode Reworked
 
+## 1.4.2
+- Times follow your phone's 12/24-hour setting everywhere (time pickers, clock, status notice). Before, the picker was always 24-hour, so "9:30" could end up as 9:30 in the morning
+- Changing your bedtime or wake-up time after "Turn off for tonight" keeps the pause instead of turning bedtime back on
+- "Setup needed" is now the first thing on the main screen, so missing permissions are easy to spot
+- Fixed: a message that arrived while you already had its app open during bedtime (e.g. Gmail) still came back as a copy in the morning
+
 ## 1.4.1
 - Fixed: in the morning, messages you had already read during bedtime came back as copies, and some came back twice. Copies are now only made for notifications that were really lost
 - New permission "Usage access" (asked once after updating, and in the first-run setup): lets the app see that you opened an app during bedtime, so what you read there doesn't come back. Only the time you opened each app is checked, on the phone; nothing is stored or sent

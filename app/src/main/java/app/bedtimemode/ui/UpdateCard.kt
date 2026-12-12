@@ -183,6 +183,7 @@ private fun UpdateDialog(r: Release, onLater: () -> Unit) {
  */
 @Composable
 fun UpdatePrompt(forceCheck: Boolean, onShown: () -> Unit): Boolean {
+    if (!BuildConfig.SELF_UPDATE) return false // the Play build is updated by Google Play
     val ctx = LocalContext.current
     val p = remember { Prefs(ctx) }
     var release by remember { mutableStateOf<Release?>(Updater.cached(ctx)) }
@@ -222,20 +223,20 @@ fun AboutCard() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var result by remember { mutableStateOf<CheckResult?>(null) }
-    val waiting = remember(result) { Updater.cached(ctx) }
+    val waiting = remember(result) { if (BuildConfig.SELF_UPDATE) Updater.cached(ctx) else null }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("About", style = MaterialTheme.typography.titleMedium)
             Text("Version ${Updater.currentVersion}", style = MaterialTheme.typography.bodyMedium)
             Text(
-                "Updates are checked automatically.",
+                if (BuildConfig.SELF_UPDATE) "Updates are checked automatically." else "Updates come from Google Play.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (waiting != null) {
+            if (BuildConfig.SELF_UPDATE && waiting != null) {
                 Button(onClick = { result = CheckResult.Available(waiting) }) { Text("Update to ${waiting.version}") }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (BuildConfig.SELF_UPDATE) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(enabled = result != CheckResult.Checking, onClick = {
                     result = CheckResult.Checking
                     scope.launch {
@@ -251,7 +252,8 @@ fun AboutCard() {
                 TextButton(onClick = { openUrl(ctx, "https://github.com/${BuildConfig.GITHUB_REPO}") }) { Text("GitHub page") }
             }
             SaveLogButton()
-            DonateCard(onClick = { openUrl(ctx, DONATE_URL) })
+            // GitHub build only: Google Play gets no donation link.
+            if (BuildConfig.DONATE) DonateCard(onClick = { openUrl(ctx, DONATE_URL) })
         }
     }
 

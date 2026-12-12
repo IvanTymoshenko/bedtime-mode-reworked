@@ -17,6 +17,11 @@ data class SetupState(
     val postNotifications: Boolean,
     /** Optional but on by default: skips morning copies of notifications already read. */
     val usageAccess: Boolean,
+    /**
+     * Android 14+: may open a calling app's call screen over the lock screen (allowed / repeat
+     * callers). Granted at install for the GitHub APK; Google Play does not pre-grant it for us.
+     */
+    val fullScreenCalls: Boolean,
 )
 
 /** Permission checks and the settings screens to grant them. */
@@ -28,6 +33,8 @@ object Setup {
         battery = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName),
         postNotifications = StatusNotification.canPost(ctx),
         usageAccess = AppUsage.hasAccess(ctx),
+        fullScreenCalls = Build.VERSION.SDK_INT < 34 ||
+            ctx.getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent(),
     )
 
     /** Ask the system to add the Bedtime tile to Quick Settings (Android 13+ shows a one-tap dialog). */
@@ -80,6 +87,12 @@ object Setup {
         Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, pkgUri(ctx)),
         Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
     )
+
+    fun openFullScreenCallSettings(ctx: Context) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            launch(ctx, Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkgUri(ctx)), appDetails(ctx))
+        }
+    }
 
     fun openDndSettings(ctx: Context) =
         launch(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))

@@ -1,5 +1,10 @@
 package app.bedtimemode.ui
 
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -20,6 +25,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,7 +110,7 @@ internal fun HeroTile(s: UiState, p: Prefs, onToggle: () -> Unit, onCommit: () -
                         else -> Triple("Schedule is off", "Off", "turn it on in settings")
                     }
                     Text(label, fontSize = 13.sp, color = F.muted)
-                    Text(big, fontSize = 44.sp, fontWeight = FontWeight.Bold)
+                    BigTime(big, 44.sp)
                     Text(sub, fontSize = 13.sp, color = F.accent)
                 }
             }
@@ -200,7 +206,9 @@ private fun ScheduleDial(
         }
         // Hour labels inside the ring.
         val labelR = r - stroke / 2f - 16.dp.toPx()
-        for ((h, t) in listOf(0 to "00", 6 to "06", 12 to "12", 18 to "18")) {
+        val hourLabels = if (Format.is24h) listOf(0 to "00", 6 to "06", 12 to "12", 18 to "18")
+            else listOf(0, 6, 12, 18).map { it to Format.hourLabel(it) }
+        for ((h, t) in hourLabels) {
             val a = angleOf(h * 60)
             val layout = measurer.measure(t, TextStyle(color = F.muted, fontSize = 12.sp))
             val pos = Offset(c.x + labelR * sin(a).toFloat(), c.y - labelR * cos(a).toFloat())
@@ -224,4 +232,25 @@ private fun ScheduleDial(
         drawCircle(accent, radius = handleR, center = pe, style = Stroke(3.dp.toPx()))
         drawCircle(accent, radius = 5.dp.toPx(), center = pe)
     }
+}
+
+/**
+ * A big time label on one line; in 12-hour time the am/pm mark is drawn smaller. Shrinks to fit
+ * when the space is too narrow (e.g. "10:00 am" in a half-width tile).
+ */
+@Composable
+internal fun BigTime(text: String, size: TextUnit, color: Color = Color.Unspecified, weight: FontWeight = FontWeight.Bold) {
+    var scale by remember(text) { mutableFloatStateOf(1f) }
+    val i = text.lastIndexOf(' ')
+    val shown = buildAnnotatedString {
+        if (Format.is24h || i < 0) append(text)
+        else {
+            append(text.substring(0, i))
+            withStyle(SpanStyle(fontSize = size * scale * 0.45f, fontWeight = FontWeight.SemiBold)) { append(" " + text.substring(i + 1)) }
+        }
+    }
+    Text(
+        shown, fontSize = size * scale, fontWeight = weight, color = color, maxLines = 1, softWrap = false,
+        onTextLayout = { if (it.didOverflowWidth && scale > 0.5f) scale *= 0.92f },
+    )
 }

@@ -39,12 +39,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.bedtimemode.Alarms
 import app.bedtimemode.Bedtime
+import app.bedtimemode.BuildConfig
 import app.bedtimemode.Format
 import app.bedtimemode.Prefs
 import app.bedtimemode.Setup
 
-private enum class Step { WELCOME, LISTENER, DND, NOTIFICATIONS, USAGE, BATTERY, BUILT_IN, TILE, SCHEDULE }
+private enum class Step { WELCOME, LISTENER, DND, NOTIFICATIONS, ALARMS, USAGE, BATTERY, BUILT_IN, TILE, SCHEDULE }
 
 /** First-run wizard: one permission per screen, each with plain instructions. */
 @Composable
@@ -62,7 +64,10 @@ fun Onboarding(onDone: () -> Unit) {
         setup = Setup.state(ctx)
     }
 
-    val steps = Step.entries
+    // "Alarms & reminders" is granted at install in the GitHub build; only ask when it's missing
+    // (Google Play build). Decided once so the step list doesn't shift while it's being granted.
+    val steps = remember { Step.entries.filter { it != Step.ALARMS || !Alarms.canExact(ctx) } }
+    val n = { s: Step -> steps.indexOf(s) }
     val step = steps[stepIndex]
     val next: () -> Unit = {
         if (stepIndex < steps.lastIndex) {
@@ -98,7 +103,7 @@ fun Onboarding(onDone: () -> Unit) {
                     }
 
                     Step.LISTENER -> StepBody(
-                        title = "1. Notification access",
+                        title = "${n(Step.LISTENER)}. Notification access",
                         text = "This lets the app hide notifications at bedtime and bring them back in the " +
                             "morning. Nothing is read, stored or sent anywhere.\n\n" +
                             "Tap the button, then turn on \"Bedtime Mode Reworked\".",
@@ -118,16 +123,16 @@ fun Onboarding(onDone: () -> Unit) {
                     }
 
                     Step.DND -> StepBody(
-                        title = "2. Do Not Disturb access",
+                        title = "${n(Step.DND)}. Do Not Disturb access",
                         text = "Used to silence sound, vibration and pop-ups at bedtime. Alarms will still " +
                             "ring.\n\nTap the button, then allow \"Bedtime Mode Reworked\".",
                         done = setup.dnd,
                     ) { GrantOrNext(setup.dnd, "Open Do Not Disturb access", { Setup.openDndSettings(ctx) }, next) }
 
                     Step.NOTIFICATIONS -> StepBody(
-                        title = "3. Notifications",
-                        text = "Lets the app show a small \"Bedtime is on\" notification while it's active, and " +
-                            "tell you when an app update is available.",
+                        title = "${n(Step.NOTIFICATIONS)}. Notifications",
+                        text = "Lets the app show a small \"Bedtime is on\" notification while it's active" +
+                            if (BuildConfig.SELF_UPDATE) ", and tell you when an app update is available." else ".",
                         done = setup.postNotifications,
                     ) {
                         GrantOrNext(setup.postNotifications, "Allow notifications", {
@@ -137,14 +142,21 @@ fun Onboarding(onDone: () -> Unit) {
                         }, next)
                     }
 
+                    Step.ALARMS -> StepBody(
+                        title = "${n(Step.ALARMS)}. Alarms & reminders",
+                        text = "Lets bedtime start and end exactly on time, even when the phone is asleep." +
+                            "\n\nTap the button, then turn on \"Bedtime Mode Reworked\".",
+                        done = setup.exactAlarm,
+                    ) { GrantOrNext(setup.exactAlarm, "Open Alarms & reminders", { Setup.openExactAlarmSettings(ctx) }, next) }
+
                     Step.USAGE -> StepBody(
-                        title = "4. Usage access",
+                        title = "${n(Step.USAGE)}. Usage access",
                         text = USAGE_WHY + "\n\nTap the button, then turn on \"Bedtime Mode Reworked\".",
                         done = setup.usageAccess,
                     ) { GrantOrNext(setup.usageAccess, "Open usage access", { Setup.openUsageAccessSettings(ctx) }, next) }
 
                     Step.BATTERY -> StepBody(
-                        title = "5. Keep it running at night",
+                        title = "${n(Step.BATTERY)}. Keep it running at night",
                         text = "Phones (especially OPPO, OnePlus, Xiaomi, Samsung) close background apps to " +
                             "save battery. That would stop Bedtime Mode Reworked in the middle of the night.",
                         done = setup.battery,
@@ -164,7 +176,7 @@ fun Onboarding(onDone: () -> Unit) {
                     }
 
                     Step.BUILT_IN -> StepBody(
-                        title = "6. Turn off the phone's own Bedtime",
+                        title = "${n(Step.BUILT_IN)}. Turn off the phone's own Bedtime",
                         text = "If your phone's built-in Bedtime / Do Not Disturb schedules are on, they can " +
                             "fight with this app. Turn off their schedules:\n\n" +
                             "• Digital Wellbeing → Bedtime mode → Bedtime routine → None\n" +
@@ -178,7 +190,7 @@ fun Onboarding(onDone: () -> Unit) {
                     }
 
                     Step.TILE -> StepBody(
-                        title = "7. Quick Settings button",
+                        title = "${n(Step.TILE)}. Quick Settings button",
                         text = "Add a \"Bedtime\" button to the Quick Settings panel (swipe down from the top-right) " +
                             "to turn it on or off anytime, regardless of the schedule.",
                     ) {
@@ -193,16 +205,16 @@ fun Onboarding(onDone: () -> Unit) {
                         val start = remember(key) { prefs.startMinute }
                         val end = remember(key) { prefs.endMinute }
                         StepBody(
-                            title = "8. Your bedtime",
+                            title = "${n(Step.SCHEDULE)}. Your bedtime",
                             text = "Bedtime turns on and off automatically every day. You can change days and " +
                                 "more later.",
                         ) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 OutlinedButton(onClick = {
-                                    TimePickerDialog(ctx, { _, h, m -> prefs.startMinute = h * 60 + m; tick++ }, start / 60, start % 60, true).show()
+                                    TimePickerDialog(ctx, { _, h, m -> prefs.startMinute = h * 60 + m; tick++ }, start / 60, start % 60, android.text.format.DateFormat.is24HourFormat(ctx)).show()
                                 }, Modifier.weight(1f)) { Text("Starts ${Format.minute(start)}") }
                                 OutlinedButton(onClick = {
-                                    TimePickerDialog(ctx, { _, h, m -> prefs.endMinute = h * 60 + m; tick++ }, end / 60, end % 60, true).show()
+                                    TimePickerDialog(ctx, { _, h, m -> prefs.endMinute = h * 60 + m; tick++ }, end / 60, end % 60, android.text.format.DateFormat.is24HourFormat(ctx)).show()
                                 }, Modifier.weight(1f)) { Text("Ends ${Format.minute(end)}") }
                             }
                             Button(onClick = next, Modifier.fillMaxWidth()) { Text("Finish") }

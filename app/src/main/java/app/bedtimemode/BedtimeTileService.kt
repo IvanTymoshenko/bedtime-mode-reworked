@@ -23,6 +23,7 @@ class BedtimeTileService : TileService() {
 
     private fun update() {
         val tile = qsTile ?: return
+        Format.refresh(this)
         val st = Bedtime.evaluate(Prefs(this))
         tile.state = if (st.active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = getString(R.string.tile_label)

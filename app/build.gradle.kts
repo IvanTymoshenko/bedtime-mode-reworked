@@ -8,21 +8,39 @@ plugins {
 
 android {
     namespace = "app.bedtimemode"
-    compileSdk = 35
-    buildToolsVersion = "35.0.1"
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "io.github.ivantymoshenko.bedtimemode"
         minSdk = 29
-        targetSdk = 35
-        versionCode = 11
-        versionName = "1.4.1"
+        targetSdk = 36
+        versionCode = 12
+        versionName = "1.4.2"
         // GitHub repo used for in-app update checks (owner/name).
         buildConfigField("String", "GITHUB_REPO", "\"IvanTymoshenko/bedtime-mode-reworked\"")
     }
 
+    // Two stores, each with its own app ID: the GitHub release (self-updater + "Buy me a coffee")
+    // and the Google Play build (Play does the updates; no donate link, no install permission).
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") {
+            dimension = "store"
+            buildConfigField("boolean", "SELF_UPDATE", "true")
+            buildConfigField("boolean", "DONATE", "true")
+        }
+        create("play") {
+            dimension = "store"
+            applicationId = "com.taadee.bedtimemode"
+            buildConfigField("boolean", "SELF_UPDATE", "false")
+            buildConfigField("boolean", "DONATE", "false")
+        }
+    }
+
     // Release signing comes from keystore.properties (never committed). Every published APK
     // must be signed with the same key or in-app updates will be rejected by Android.
+    // The Play build is signed with a separate upload key (play.* entries); Google re-signs it.
     val keystoreProps = rootProject.file("keystore.properties")
     signingConfigs {
         if (keystoreProps.exists()) {
@@ -32,6 +50,12 @@ android {
                 storePassword = props.getProperty("storePassword")
                 keyAlias = props.getProperty("keyAlias")
                 keyPassword = props.getProperty("keyPassword")
+            }
+            if (props.getProperty("play.storeFile") != null) create("playUpload") {
+                storeFile = file(props.getProperty("play.storeFile"))
+                storePassword = props.getProperty("play.storePassword")
+                keyAlias = props.getProperty("play.keyAlias")
+                keyPassword = props.getProperty("play.keyPassword")
             }
         }
     }
@@ -46,9 +70,13 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
+    // Release signing per store (a build type's signingConfig would override these; debug keeps
+    // the debug key).
+    val fallback = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+    productFlavors.getByName("github").signingConfig = fallback
+    productFlavors.getByName("play").signingConfig = signingConfigs.findByName("playUpload") ?: fallback
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

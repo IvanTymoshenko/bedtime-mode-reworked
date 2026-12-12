@@ -78,4 +78,38 @@ class EvaluateTest {
         assertFalse(st.active)
         assertFalse(st.manual)
     }
+
+    // --- Changing the times keeps "Turn off for tonight" / "Turn on now" ---
+
+    private fun afterChange(cfg: ScheduleConfig, now: ZonedDateTime, mode: OverrideMode, until: Long) =
+        Bedtime.overrideAfterScheduleChange(cfg, mode, until, now)
+
+    @Test fun pauseKeptWhenEndTimeMoves() {
+        // Paused at 23:00 (until 08:00), then wake-up moved to 07:00: still paused, until 07:00.
+        val r = afterChange(night.copy(endMinute = 7 * 60), at(2, 23), OverrideMode.OFF, ms(at(3, 8)))
+        assertEquals(OverrideMode.OFF to ms(at(3, 7)), r)
+    }
+
+    @Test fun pauseCoversLaterStartTonight() {
+        // Paused at 21:30, then bedtime moved to 23:00: tonight's 23:00 night is skipped too.
+        val r = afterChange(night.copy(startMinute = 23 * 60), at(2, 21, 30), OverrideMode.OFF, ms(at(3, 8)))
+        assertEquals(OverrideMode.OFF to ms(at(3, 8)), r)
+        assertFalse(eval(night.copy(startMinute = 23 * 60), at(2, 23, 30), r.first, r.second).active)
+        assertTrue(eval(night.copy(startMinute = 23 * 60), at(3, 23, 30), r.first, r.second).active)
+    }
+
+    @Test fun pauseDroppedWhenNoNightLeftToSkip() {
+        // Paused at 07:00 (until 08:00), then wake-up moved to 06:30: tonight's night is already over.
+        val r = afterChange(night.copy(endMinute = 6 * 60 + 30), at(3, 7), OverrideMode.OFF, ms(at(3, 8)))
+        assertEquals(OverrideMode.NONE to 0L, r)
+    }
+
+    @Test fun manualOnMovesToNewNightEnd() {
+        val r = afterChange(night.copy(endMinute = 9 * 60), at(3, 12), OverrideMode.ON, ms(at(4, 8)))
+        assertEquals(OverrideMode.ON to ms(at(4, 9)), r)
+    }
+
+    @Test fun expiredOverrideIsCleared() {
+        assertEquals(OverrideMode.NONE to 0L, afterChange(night, at(3, 12), OverrideMode.OFF, ms(at(3, 8))))
+    }
 }

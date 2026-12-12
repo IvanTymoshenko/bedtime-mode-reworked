@@ -40,7 +40,11 @@ import app.bedtimemode.Setup
  */
 
 internal fun setupOk(s: UiState) =
-    s.setup.let { it.listener && it.dnd && it.exactAlarm && it.battery && it.postNotifications && it.usageAccess } && s.listenerConnected
+    s.setup.let { it.listener && it.dnd && it.exactAlarm && it.battery && it.postNotifications && it.usageAccess } &&
+        s.listenerConnected && (s.setup.fullScreenCalls || !callsRing(s))
+
+/** Some calls may ring through bedtime, so the call screen should be allowed to show. */
+private fun callsRing(s: UiState) = s.callsFrom != CallsFrom.NOBODY || s.repeatCallers
 
 /** A titled card that groups related settings. */
 @Composable
@@ -228,6 +232,11 @@ internal fun PermissionsCard(s: UiState, ctx: Context) {
         PermissionRow("Notifications", "For the \"Bedtime is on\" notice", su.postNotifications) { Setup.openAppNotificationSettings(ctx) }
         PermissionRow("No battery limits", "So it keeps running at night", su.battery) { Setup.requestBatteryExemption(ctx) }
         PermissionRow("Usage access", "So messages you already read don't come back", su.usageAccess) { Setup.openUsageAccessSettings(ctx) }
+        if (callsRing(s)) {
+            PermissionRow("Full-screen calls", "So allowed calls show the call screen on a locked phone", su.fullScreenCalls) {
+                Setup.openFullScreenCallSettings(ctx)
+            }
+        }
         TextButton(onClick = { Setup.openAppDetails(ctx) }) { Text("Open App info") }
     }
 }

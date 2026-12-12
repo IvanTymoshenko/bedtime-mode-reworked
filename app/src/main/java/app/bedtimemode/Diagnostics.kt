@@ -21,24 +21,24 @@ object Diagnostics {
         return buildString {
             appendLine("Bedtime RW ${Updater.currentVersion} (${ctx.packageName})")
             appendLine("Phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.DISPLAY}")
-            appendLine("Now: ${Format.dayTime(System.currentTimeMillis())}, ${java.time.ZoneId.systemDefault()}")
+            appendLine("Now: ${Format.logDayTime(System.currentTimeMillis())}, ${java.time.ZoneId.systemDefault()}")
             appendLine()
             appendLine("== Status ==")
             appendLine("active=${st.active} manual=${st.manual} endsAt=${st.endsAt?.let(::fmt)} nextStart=${st.nextStartAt?.let(::fmt)}")
             appendLine("held now=${p.heldKeys.size} waiting to come back=${p.pendingReturnKeys.size} listener connected=${BedtimeListenerService.isConnected}")
             appendLine()
             appendLine("== Settings ==")
-            appendLine("schedule=${p.scheduleEnabled} ${Format.minute(p.startMinute)}-${Format.minute(p.endMinute)} days=${p.days.sorted().joinToString(",") { it.name.take(3) }}")
+            appendLine("schedule=${p.scheduleEnabled} ${Format.logMinute(p.startMinute)}-${Format.logMinute(p.endMinute)} days=${p.days.sorted().joinToString(",") { it.name.take(3) }}")
             appendLine("mute=${p.useDnd} callsFrom=${p.callsFrom} chosen=${p.chosenContacts.size} contactsPerm=${Callers.hasContactsPermission(ctx)} repeatCallers=${p.repeatCallers} endOnAlarm=${p.endOnAlarm} greyOnSchedule=${p.greyOnSchedule} greyOnManual=${p.greyOnManual} greyTile=${p.greyScreenOn}")
             appendLine("hideExisting=${p.hideExisting} hideSystem=${p.hideSystem} statusNotice=${p.showStatusNotification} allowedApps=${p.allowedPackages.sorted()}")
             appendLine("override=${p.overrideMode} until=${fmt(p.overrideUntil)}")
             appendLine()
             appendLine("== Permissions ==")
-            appendLine("listener=${setup.listener} dnd=${setup.dnd} exactAlarm=${setup.exactAlarm} battery=${setup.battery} notifications=${setup.postNotifications} usageAccess=${setup.usageAccess}")
+            appendLine("listener=${setup.listener} dnd=${setup.dnd} exactAlarm=${setup.exactAlarm} battery=${setup.battery} notifications=${setup.postNotifications} usageAccess=${setup.usageAccess} fullScreenCalls=${setup.fullScreenCalls}")
             appendLine()
             appendLine("== Last nights ==")
             for (r in History.read(p).take(14)) {
-                append("${Format.dayTime(r.start)} -> ${Format.dayTime(r.end)}: ${r.held} hidden, ${r.returned} back")
+                append("${Format.logDayTime(r.start)} -> ${Format.logDayTime(r.end)}: ${r.held} hidden, ${r.returned} back")
                 if (r.missing.isNotEmpty()) append(", not back: ${r.missing.joinToString(" ")}")
                 appendLine()
             }
@@ -56,6 +56,6 @@ object Diagnostics {
     private fun fmt(ms: Long): String = when (ms) {
         0L -> "-"
         Bedtime.FOREVER -> "forever"
-        else -> Format.dayTime(ms)
+        else -> Format.logDayTime(ms)
     }
 }

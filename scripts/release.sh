@@ -13,9 +13,9 @@ NOTES=$(awk -v v="## $VERSION" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md)
 [ -n "$NOTES" ] || { echo "No CHANGELOG.md section for $VERSION"; exit 1; }
 if git rev-parse "$TAG" >/dev/null 2>&1; then echo "Tag $TAG already exists — bump versionName first"; exit 1; fi
 
-./gradlew clean assembleRelease --console=plain -q
+./gradlew clean assembleGithubRelease --console=plain -q
 OUT="build/BedtimeModeReworked-$VERSION.apk"
-mkdir -p build && cp app/build/outputs/apk/release/app-release.apk "$OUT"
+mkdir -p build && cp app/build/outputs/apk/github/release/app-github-release.apk "$OUT"
 
 git tag "$TAG"
 git push origin "$TAG"

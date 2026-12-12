@@ -15,6 +15,11 @@
 </p>
 
 <p align="center">
+  <b>Google Play:</b> coming soon. The app is in a closed beta test on Google Play right now;
+  you can <a href="#google-play-beta-test">join the beta</a>.
+</p>
+
+<p align="center">
   <a href="../../releases"><img src="https://img.shields.io/github/downloads/IvanTymoshenko/bedtime-mode-reworked/total?label=downloads&color=4c6ef5" alt="Total downloads"></a>
   <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/IvanTymoshenko/bedtime-mode-reworked?label=latest" alt="Latest release"></a>
 </p>
@@ -57,20 +62,22 @@ Android 10+ phone, not just OPPO.
   tempting to scroll. Choose separately for scheduled bedtime and for turning it on by hand. No
   extra permissions; colour comes back when bedtime ends. There's also an optional **Grey screen**
   Quick Settings tile for black & white anytime, without muting or hiding anything.
-- ⏰ **Schedule** with start/end time and the days of the week.
+- ⏰ **Schedule** with start/end time and the days of the week. Times follow your phone's
+  12/24-hour setting.
 - ⏰ **Ends with your alarm** (optional: *End when an alarm rings*, under Schedule).
   Bedtime turns off the moment any alarm starts ringing, so it fits days when you wake up at
   different times. The setting shows your next alarm. The wake-up time becomes the latest bedtime
   can last, for days with no alarm. Works however bedtime was turned on (schedule, tile or app),
   with any clock app, and needs no extra permissions.
 - ⚡ **Quick Settings tile** to turn bedtime on or off anytime, regardless of the schedule.
-  Turning it back on resumes tonight's schedule and ends at the usual time.
+  Turning it back on resumes tonight's schedule and ends at the usual time. *Turn off for
+  tonight* stays in place even if you change the bedtime or wake-up time afterwards.
 - 📌 **"Bedtime is on" notice** in the shade while active, with a *Turn off* button.
 - 📜 **History**: what was hidden each night, by app, how much came back, and what didn't (with
   its text). The app also keeps its own on-device copy of everything it hid for 7 days, so you can
   never miss anything. After each night it checks that everything came back and retries if not.
   If an app removed a notification during the night, you get a copy of it in the morning. Messages
-  you already read (you opened that app during bedtime) don't come back, and nothing comes back twice.
+  you already read (you had that app open during bedtime) don't come back, and nothing comes back twice.
 - ✅ **Allowed apps** that are never hidden, plus an option to hide or show system notifications.
 - 🎨 **Two looks.** *Fancy*: a dark screen with a 24-hour dial you drag to set your bedtime,
   everything in big rounded tiles, and 8 accent colours to choose from. *Classic*: simple Material
@@ -109,6 +116,9 @@ Android 10+ phone, not just OPPO.
 </p>
 
 ## Install
+
+The GitHub version (below) updates itself from inside the app. A Google Play version is on the
+way: see [Google Play beta test](#google-play-beta-test).
 
 1. On your phone, open the **[latest release](../../releases/latest)** and download
    `BedtimeModeReworked-x.y.z.apk`.
@@ -151,6 +161,23 @@ Android 10+ phone, not just OPPO.
   battery. The app works around this so bedtime starts and ends on the minute.
 - **Privacy:** the only network request is checking GitHub Releases for updates. Everything else
   stays on your phone.
+
+## Google Play beta test
+
+Bedtime Mode Reworked is coming to Google Play (published by **Taa Dee**). It isn't public yet:
+Google requires a closed beta test first, which is running now. The Play version is the same app,
+without the in-app updater (Google Play updates it) and without the donate link.
+
+Want to help test it?
+
+1. Join the testers group: **[bedtime-mode-reworked-testers](https://groups.google.com/g/bedtime-mode-reworked-testers)**
+   (with the Google account you use on your phone).
+2. Opt in to the test: **[play.google.com/apps/testing/com.taadee.bedtimemode](https://play.google.com/apps/testing/com.taadee.bedtimemode)**
+3. Install it from Google Play: **[Bedtime Mode Reworked](https://play.google.com/store/apps/details?id=com.taadee.bedtimemode)**
+   (this link only works for testers until the app is public).
+
+The Play version installs next to the GitHub version as a separate app. Use only one at a time,
+so they don't both hide notifications.
 
 ## Tested phones
 
