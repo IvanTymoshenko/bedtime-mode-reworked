@@ -10,6 +10,10 @@
 </p>
 
 <p align="center">
+  <a href="https://buymeacoffee.com/mr.ivan.tymoshenko"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" height="52" alt="Buy me a coffee"></a>
+</p>
+
+<p align="center">
   <a href="../../releases/latest"><b>⬇ Download the latest APK</b></a>
   &nbsp;·&nbsp; Android 10+ &nbsp;·&nbsp; Free &amp; open source &nbsp;·&nbsp; No ads, no tracking
 </p>
@@ -21,7 +25,9 @@
 
 <p align="center">
   <a href="../../releases"><img src="https://img.shields.io/github/downloads/IvanTymoshenko/bedtime-mode-reworked/total?label=downloads&color=4c6ef5" alt="Total downloads"></a>
-  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/IvanTymoshenko/bedtime-mode-reworked?label=latest" alt="Latest release"></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/IvanTymoshenko/bedtime-mode-reworked?label=latest&color=4c6ef5" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white" alt="Android 10+">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/IvanTymoshenko/bedtime-mode-reworked?color=555" alt="MIT license"></a>
 </p>
 
 ---
@@ -224,14 +230,6 @@ alarm goes off, and at the wake-up time on days without one.
 Found a bug? [Open an issue](../../issues). Include your phone model and Android/OS version, and
 if you can, the file from Settings → About → *Save diagnostic log* (times and app names only, no
 message text).
-
-## Support
-
-Bedtime RW is free and has no ads. If it helps you sleep better, you can buy me a coffee:
-
-<a href="https://buymeacoffee.com/mr.ivan.tymoshenko"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a coffee"></a>
-
-It's also in the app: Settings → About.
 
 ## Building from source
 
