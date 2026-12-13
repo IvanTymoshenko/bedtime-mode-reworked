@@ -233,7 +233,7 @@ message text).
 
 ## Building from source
 
-Requires JDK 17+ and the Android SDK (platform 35).
+Requires JDK 17+ and the Android SDK (platform 36).
 
 ```bash
 ./gradlew assembleDebug      # debug build
