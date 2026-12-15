@@ -48,6 +48,9 @@ internal fun FancySettings(s: UiState, p: Prefs, onApps: () -> Unit, onDismiss: 
                         SwitchRow("Turn on automatically", "Uses your bedtime and wake-up times", s.scheduleEnabled) {
                             p.scheduleEnabled = it; p.clearOverride(); changed()
                         }
+                        SwitchRow("Only while charging", "Scheduled bedtime only; manual activation still works", p.whileCharging) {
+                            p.whileCharging = it; changed()
+                        }
                         EndOnAlarmRow(s, p, changed)
                         TextButton(onClick = { Setup.requestAddTile(ctx) }) { Text("Add to Quick Settings") }
                     }

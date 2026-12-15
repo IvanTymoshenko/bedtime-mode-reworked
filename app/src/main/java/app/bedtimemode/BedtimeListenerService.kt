@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.Handler
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import android.util.Log
 
 /**
  * Hides notifications during bedtime by snoozing them until the session ends. Android itself
@@ -35,11 +34,11 @@ class BedtimeListenerService : NotificationListenerService() {
          * this happens as soon as it reconnects.
          */
         fun releasePending(ctx: Context) {
+            val p = Prefs(ctx)
             val svc = instance
             if (svc != null) {
                 svc.release(attempt = 1)
             } else {
-                EventLog.log(ctx, "release: listener not connected, will retry on reconnect")
                 runCatching { requestRebind(component(ctx)) }
             }
         }
@@ -89,7 +88,6 @@ class BedtimeListenerService : NotificationListenerService() {
                 modeListener = l
             }
         }
-        EventLog.log(this, "listener connected")
         val p = Prefs(this)
         when {
             Bedtime.evaluate(p).active != p.appliedActive -> Bedtime.sync(this, "listener-connected")
@@ -133,7 +131,9 @@ class BedtimeListenerService : NotificationListenerService() {
         val p = Prefs(this)
         val st = Bedtime.evaluate(p)
         // Self-heal if an alarm was missed (e.g. the app got killed by the OEM).
-        if (st.active != p.appliedActive) Bedtime.sync(this, "listener-drift")
+        if (st.active != p.appliedActive) {
+            Bedtime.sync(this, "listener-drift")
+        }
         if (st.active && p.endOnAlarm && isRingingAlarm(sbn)) {
             onAlarmRinging("notification from ${sbn.packageName}")
             return
@@ -245,8 +245,13 @@ class BedtimeListenerService : NotificationListenerService() {
      */
     private fun release(attempt: Int) {
         val p = Prefs(this)
-        if (p.appliedActive) return // a new session started; they'll come back after that one
-        val active = activeKeys() ?: return
+        if (p.appliedActive) {
+            return // a new session started; they'll come back after that one
+        }
+        val active = activeKeys()
+        if (active == null) {
+            return
+        }
         for (k in p.pendingReturnKeys intersect active) Returns.returned(this, p, k)
         val todo = p.pendingReturnKeys
         if (todo.isEmpty()) {

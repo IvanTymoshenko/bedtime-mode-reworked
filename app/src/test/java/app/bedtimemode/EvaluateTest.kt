@@ -29,6 +29,56 @@ class EvaluateTest {
         assertEquals(ms(at(3, 8)), st.nextChangeAt)
     }
 
+    @Test fun chargingRequirementWaitsForPowerDuringScheduledSession() {
+        val scheduled = eval(night, at(2, 23))
+        val waiting = Bedtime.applyChargingRequirement(scheduled, required = true, pluggedIn = false)
+        assertFalse(waiting.active)
+        assertNull(waiting.endsAt)
+        assertEquals(ms(at(3, 8)), waiting.nextChangeAt)
+    }
+
+    @Test fun chargingRequirementAllowsScheduledSessionWhenPluggedIn() {
+        val scheduled = eval(night, at(2, 23))
+        val active = Bedtime.applyChargingRequirement(scheduled, required = true, pluggedIn = true)
+        assertTrue(active.active)
+        assertEquals(scheduled, active)
+    }
+
+    @Test fun manualOnCanStartUnpluggedUntilFirstPlugIn() {
+        val until = ms(at(3, 8))
+        val manual = eval(night, at(2, 23), OverrideMode.ON, until)
+        assertTrue(Bedtime.applyChargingRequirement(
+            manual, required = true, pluggedIn = false, manualOnWaitingForPlug = true,
+        ).active)
+    }
+
+    @Test fun manualOnIsGatedAfterFirstPlugIn() {
+        val until = ms(at(3, 8))
+        val manual = eval(night, at(2, 23), OverrideMode.ON, until)
+        assertFalse(Bedtime.applyChargingRequirement(
+            manual, required = true, pluggedIn = false, manualOnWaitingForPlug = false,
+        ).active)
+    }
+
+    @Test fun manualOnRemainsActiveWhilePluggedInAfterFirstPlugIn() {
+        val until = ms(at(3, 8))
+        val manual = eval(night, at(2, 23), OverrideMode.ON, until)
+        assertTrue(Bedtime.applyChargingRequirement(
+            manual, required = true, pluggedIn = true, manualOnWaitingForPlug = false,
+        ).active)
+    }
+
+    @Test fun manualOnOutsideScheduleCanStartUnplugged() {
+        val until = Bedtime.manualOnUntil(night, at(3, 12))!!
+        val manual = eval(night, at(3, 12), OverrideMode.ON, until)
+        assertTrue(Bedtime.applyChargingRequirement(
+            manual, required = true, pluggedIn = false, manualOnWaitingForPlug = true,
+        ).active)
+        assertFalse(Bedtime.applyChargingRequirement(
+            manual, required = true, pluggedIn = false, manualOnWaitingForPlug = false,
+        ).active)
+    }
+
     @Test fun daytimeShowsNextStart() {
         val st = eval(night, at(3, 12))
         assertFalse(st.active)

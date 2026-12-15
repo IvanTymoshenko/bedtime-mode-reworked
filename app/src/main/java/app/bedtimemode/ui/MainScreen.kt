@@ -166,6 +166,9 @@ private fun ScheduleCard(s: UiState, ctx: Context, p: Prefs, settingsChanged: ()
     val changed = { Bedtime.scheduleChanged(p); settingsChanged() }
     SectionCard("Schedule") {
         SwitchRow("Turn on automatically", null, s.scheduleEnabled) { p.scheduleEnabled = it; p.clearOverride(); settingsChanged() }
+        SwitchRow("Only while charging", "Scheduled bedtime only; manual activation still works", p.whileCharging) {
+            p.whileCharging = it; settingsChanged()
+        }
         Row(Modifier.fillMaxWidth()) {
             TimeField("Starts", s.startMinute, Modifier.weight(1f)) { pickTime(ctx, s.startMinute) { m -> p.startMinute = m; changed() } }
             TimeField("Ends", s.endMinute, Modifier.weight(1f)) { pickTime(ctx, s.endMinute) { m -> p.endMinute = m; changed() } }

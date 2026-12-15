@@ -1,6 +1,9 @@
 package app.bedtimemode
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import java.time.DayOfWeek
@@ -9,8 +12,9 @@ enum class OverrideMode { NONE, ON, OFF }
 
 /** All persisted state. Plain SharedPreferences: small, synchronous, readable from any component. */
 class Prefs(context: Context) {
+    private val appContext = context.applicationContext
     val sp: SharedPreferences =
-        context.applicationContext.getSharedPreferences("bedtime", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("bedtime", Context.MODE_PRIVATE)
 
     // --- Schedule ---
     var scheduleEnabled: Boolean
@@ -33,6 +37,17 @@ class Prefs(context: Context) {
         set(v) = sp.edit { putStringSet("days", v.map { it.name }.toSet()) }
 
     // --- Options ---
+    /** Scheduled bedtime only starts while external power is connected. Manual activation is unaffected. */
+    var whileCharging: Boolean
+        get() = sp.getBoolean("while_charging", false)
+        set(v) = sp.edit { putBoolean("while_charging", v) }
+
+    /** Whether the device currently has external power connected (AC, USB, or wireless). */
+    fun isPluggedIn(): Boolean {
+        val battery = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        return (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+    }
+
     var useDnd: Boolean
         get() = sp.getBoolean("use_dnd", true)
         set(v) = sp.edit { putBoolean("use_dnd", v) }
@@ -109,6 +124,11 @@ class Prefs(context: Context) {
     var overrideUntil: Long
         get() = sp.getLong("override_until", 0L)
         set(v) = sp.edit { putLong("override_until", v) }
+
+    /** Manual ON started while unplugged; cleared on the first connection to external power. */
+    var manualOnWaitingForPlug: Boolean
+        get() = sp.getBoolean("manual_on_waiting_for_plug", false)
+        set(v) = sp.edit { putBoolean("manual_on_waiting_for_plug", v) }
 
     fun setOverride(mode: OverrideMode, until: Long) = sp.edit {
         putString("override_mode", mode.name)

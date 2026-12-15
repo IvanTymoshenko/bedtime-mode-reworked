@@ -32,6 +32,7 @@ object Diagnostics {
             appendLine("mute=${p.useDnd} callsFrom=${p.callsFrom} chosen=${p.chosenContacts.size} contactsPerm=${Callers.hasContactsPermission(ctx)} repeatCallers=${p.repeatCallers} endOnAlarm=${p.endOnAlarm} greyOnSchedule=${p.greyOnSchedule} greyOnManual=${p.greyOnManual} greyTile=${p.greyScreenOn}")
             appendLine("hideExisting=${p.hideExisting} hideSystem=${p.hideSystem} statusNotice=${p.showStatusNotification} allowedApps=${p.allowedPackages.sorted()}")
             appendLine("override=${p.overrideMode} until=${fmt(p.overrideUntil)}")
+            appendLine("whileCharging=${p.whileCharging} pluggedIn=${p.isPluggedIn()} manualOnWaitingForPlug=${p.manualOnWaitingForPlug} appliedActive=${p.appliedActive}")
             appendLine()
             appendLine("== Permissions ==")
             appendLine("listener=${setup.listener} dnd=${setup.dnd} exactAlarm=${setup.exactAlarm} battery=${setup.battery} notifications=${setup.postNotifications} usageAccess=${setup.usageAccess} fullScreenCalls=${setup.fullScreenCalls}")

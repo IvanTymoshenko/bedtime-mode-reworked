@@ -3,7 +3,6 @@ package app.bedtimemode
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -35,8 +34,26 @@ object Bedtime {
 
     private fun zoned(ms: Long): ZonedDateTime = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
 
-    fun evaluate(p: Prefs, now: Long = System.currentTimeMillis()): Status =
-        evaluate(config(p), p.overrideMode, p.overrideUntil, zoned(now))
+    fun evaluate(p: Prefs, now: Long = System.currentTimeMillis()): Status {
+        val pluggedIn = p.isPluggedIn()
+        // A manual ON started while unplugged is allowed to begin. Once the device has
+        // connected to power, charging becomes a normal requirement for the rest of the override.
+        if (pluggedIn && p.manualOnWaitingForPlug) p.manualOnWaitingForPlug = false
+        val status = evaluate(config(p), p.overrideMode, p.overrideUntil, zoned(now))
+        return applyChargingRequirement(status, p.whileCharging, pluggedIn, p.manualOnWaitingForPlug)
+    }
+
+    /** Charging gates every active session, except a manual ON waiting for its first plug-in. */
+    internal fun applyChargingRequirement(
+        status: Status,
+        required: Boolean,
+        pluggedIn: Boolean,
+        manualOnWaitingForPlug: Boolean = false,
+    ): Status {
+        if (!required || pluggedIn || !status.active || (status.manual && manualOnWaitingForPlug)) return status
+        // Keep the scheduled end as the next wake-up. A power broadcast can start the session sooner.
+        return status.copy(active = false, endsAt = null)
+    }
 
     /**
      * Pure rule (no Android): a manual override wins while it lasts, otherwise the schedule decides.
@@ -109,8 +126,14 @@ object Bedtime {
     /** Manual ON from the app / tile / notification. If a scheduled night was paused, this resumes it. */
     fun startNow(ctx: Context) {
         val p = Prefs(ctx)
-        val until = manualOnUntil(config(p), zoned(System.currentTimeMillis()))
-        if (until == null) p.clearOverride() else p.setOverride(OverrideMode.ON, until)
+        val now = zoned(System.currentTimeMillis())
+        val sessionEnd = Schedule.sessionAt(config(p), now)?.second?.toEpochMs()
+        val until = manualOnUntil(config(p), now)
+        // Manual ON can start while unplugged. It keeps that initial exemption only until
+        // the first connection to power; after that, unplugging ends the active session.
+        p.manualOnWaitingForPlug = p.whileCharging && !p.isPluggedIn()
+        if (p.whileCharging && sessionEnd != null) p.setOverride(OverrideMode.ON, sessionEnd)
+        else if (until == null) p.clearOverride() else p.setOverride(OverrideMode.ON, until)
         sync(ctx, "start-now")
     }
 
@@ -118,6 +141,7 @@ object Bedtime {
     fun stopNow(ctx: Context) {
         val p = Prefs(ctx)
         val until = manualOffUntil(config(p), zoned(System.currentTimeMillis()))
+        p.manualOnWaitingForPlug = false
         if (until == null) p.clearOverride() else p.setOverride(OverrideMode.OFF, until)
         sync(ctx, "stop-now")
     }
@@ -132,10 +156,12 @@ object Bedtime {
         Format.refresh(app)
         val p = Prefs(app)
         val now = System.currentTimeMillis()
-        if (p.overrideMode != OverrideMode.NONE && p.overrideUntil <= now) p.clearOverride()
+        if (p.overrideMode != OverrideMode.NONE && p.overrideUntil <= now) {
+            p.clearOverride()
+            p.manualOnWaitingForPlug = false
+        }
 
         val st = evaluate(p, now)
-        Log.i(TAG, "sync($reason): $st wasActive=${p.appliedActive}")
 
         val ending = !st.active && p.appliedActive
         if (!ending) {
@@ -164,7 +190,7 @@ object Bedtime {
             BedtimeListenerService.releasePending(app)
             Handler(Looper.getMainLooper()).postDelayed({
                 if (!evaluate(Prefs(app)).active) Dnd.apply(app, Dnd.Effects(mute = false, grey = false))
-            }, 4_000)
+            }, 1_500)
         }
 
         // Also wake up when a repeat call's safety timer runs out, to mute again.
