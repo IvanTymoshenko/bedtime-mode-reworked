@@ -20,6 +20,8 @@ data class Status(
     /** When bedtime next turns on by schedule (only when off). After "Turn off for tonight"
      *  this is tomorrow's start, not the end of the pause. */
     val nextStartAt: Long? = null,
+    /** A scheduled night is running, but it waits for the charger ("Only while charging"). */
+    val waiting: Boolean = false,
 )
 
 /**
@@ -35,8 +37,20 @@ object Bedtime {
 
     private fun zoned(ms: Long): ZonedDateTime = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
 
-    fun evaluate(p: Prefs, now: Long = System.currentTimeMillis()): Status =
-        evaluate(config(p), p.overrideMode, p.overrideUntil, zoned(now))
+    fun evaluate(p: Prefs, now: Long = System.currentTimeMillis()): Status {
+        val st = evaluate(config(p), p.overrideMode, p.overrideUntil, zoned(now))
+        // Unplugging to answer an allowed call must not cut its ringing: the night ends after it.
+        return if (!p.whileCharging) st
+        else needCharger(st) { Power.connected(p.app) || RepeatCalls.ringingThrough(p, now) }
+    }
+
+    /**
+     * Pure rule for "Only while charging": a scheduled night without the charger waits. Turned on
+     * by hand stays on either way. [connected] is only asked when it matters.
+     */
+    internal fun needCharger(st: Status, connected: () -> Boolean): Status =
+        if (!st.active || st.manual || connected()) st
+        else st.copy(active = false, endsAt = null, waiting = true)
 
     /**
      * Pure rule (no Android): a manual override wins while it lasts, otherwise the schedule decides.
@@ -64,10 +78,12 @@ object Bedtime {
     /**
      * Where a manual ON should end: the end of the next scheduled night (so forgetting it on
      * can't hide notifications all day), or [FOREVER] when there is no schedule. Null means a
-     * scheduled night is running right now, so "on" just means following the schedule.
+     * scheduled night is running right now, so "on" just means following the schedule. With
+     * [whileCharging] the schedule alone may be waiting for the charger, so "on" then lasts
+     * until the end of the running night.
      */
-    fun manualOnUntil(cfg: ScheduleConfig, now: ZonedDateTime): Long? {
-        if (Schedule.sessionAt(cfg, now) != null) return null
+    fun manualOnUntil(cfg: ScheduleConfig, now: ZonedDateTime, whileCharging: Boolean = false): Long? {
+        Schedule.sessionAt(cfg, now)?.let { (_, end) -> return if (whileCharging) end.toEpochMs() else null }
         return Schedule.nextStart(cfg, now)
             ?.plusMinutes(Schedule.durationMinutes(cfg).toLong())
             ?.toEpochMs() ?: FOREVER
@@ -85,7 +101,9 @@ object Bedtime {
      * or the next one if it starts before the pause would have ended; manual ON lasts until the
      * end of the next night again. Returns NONE when there is nothing left to override.
      */
-    fun overrideAfterScheduleChange(cfg: ScheduleConfig, mode: OverrideMode, until: Long, now: ZonedDateTime): Pair<OverrideMode, Long> {
+    fun overrideAfterScheduleChange(
+        cfg: ScheduleConfig, mode: OverrideMode, until: Long, now: ZonedDateTime, whileCharging: Boolean = false,
+    ): Pair<OverrideMode, Long> {
         val none = OverrideMode.NONE to 0L
         if (until <= now.toEpochMs()) return none
         return when (mode) {
@@ -96,20 +114,20 @@ object Bedtime {
                         ?.plusMinutes(Schedule.durationMinutes(cfg).toLong())
                 end?.let { OverrideMode.OFF to it.toEpochMs() } ?: none
             }
-            OverrideMode.ON -> manualOnUntil(cfg, now)?.let { OverrideMode.ON to it } ?: none
+            OverrideMode.ON -> manualOnUntil(cfg, now, whileCharging)?.let { OverrideMode.ON to it } ?: none
         }
     }
 
     /** Call after the user changed the bedtime times or days (then [sync]). */
     fun scheduleChanged(p: Prefs) {
-        val (mode, until) = overrideAfterScheduleChange(config(p), p.overrideMode, p.overrideUntil, zoned(System.currentTimeMillis()))
+        val (mode, until) = overrideAfterScheduleChange(config(p), p.overrideMode, p.overrideUntil, zoned(System.currentTimeMillis()), p.whileCharging)
         if (mode == OverrideMode.NONE) p.clearOverride() else p.setOverride(mode, until)
     }
 
     /** Manual ON from the app / tile / notification. If a scheduled night was paused, this resumes it. */
     fun startNow(ctx: Context) {
         val p = Prefs(ctx)
-        val until = manualOnUntil(config(p), zoned(System.currentTimeMillis()))
+        val until = manualOnUntil(config(p), zoned(System.currentTimeMillis()), p.whileCharging)
         if (until == null) p.clearOverride() else p.setOverride(OverrideMode.ON, until)
         sync(ctx, "start-now")
     }
@@ -134,6 +152,7 @@ object Bedtime {
         val now = System.currentTimeMillis()
         if (p.overrideMode != OverrideMode.NONE && p.overrideUntil <= now) p.clearOverride()
 
+        Power.watch(app, p.whileCharging)
         val st = evaluate(p, now)
         Log.i(TAG, "sync($reason): $st wasActive=${p.appliedActive}")
 
@@ -142,7 +161,8 @@ object Bedtime {
             if (p.ringThroughKey != null && !RepeatCalls.ringingThrough(p, now)) RepeatCalls.clear(p)
             val effects = Dnd.Effects(
                 // A repeat call is ringing: lift muting until it stops (see RepeatCalls).
-                mute = st.active && p.useDnd && !RepeatCalls.ringingThrough(p, now),
+                // Same for the short sound of an allowed message (see MessageAlert).
+                mute = st.active && p.useDnd && !RepeatCalls.ringingThrough(p, now) && !MessageAlert.sounding(p, now),
                 grey = Dnd.wantsGrey(p, st),
             )
             Dnd.apply(app, effects)
@@ -156,7 +176,7 @@ object Bedtime {
             }
             BedtimeListenerService.holdAll(app)
         } else if (ending) {
-            Returns.endSession(app, p, now, reason)
+            Returns.endSession(app, p, now, reason, waiting = st.waiting)
             p.appliedActive = false
             RepeatCalls.clear(p)
             // Release held notifications while DND is still on, so they come back silently,
@@ -175,7 +195,8 @@ object Bedtime {
         GreyTileService.refresh(app)
         if (BuildConfig.SELF_UPDATE) {
             Updater.maybeCheckInBackground(app)
-            if (!st.active) Updater.notifyIfPending(app)
+            // Not in the middle of a night that only waits for the charger.
+            if (!st.active && !st.waiting) Updater.notifyIfPending(app)
         }
     }
 }

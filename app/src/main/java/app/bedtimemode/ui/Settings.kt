@@ -130,13 +130,35 @@ internal fun SoundCard(s: UiState, p: Prefs, ctx: Context, changed: () -> Unit) 
         SwitchRow("Repeat callers", "Anyone who calls twice within 20 minutes", s.repeatCallers) {
             p.repeatCallers = it; Dnd.refreshRule(ctx); changed()
         }
+        var showMessages by remember { mutableStateOf(false) }
+        LinkRow("Messages from", fromSummary(s.messagesFrom, s.messageContacts.size)) { showMessages = true }
+        if (s.messagesFrom.needsContacts && !s.contactsPermission) {
+            Text(
+                "Needs access to Contacts. Tap Messages from to allow it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        if (s.messagesFrom != CallsFrom.NOBODY) {
+            SwitchRow("Sound for these messages", "One short sound, even while muted", s.messageSound) {
+                p.messageSound = it; changed()
+            }
+        }
         if (showCalls) CallsDialog(p, onDismiss = { showCalls = false; changed() })
+        if (showMessages) CallsDialog(p, messages = true, onDismiss = { showMessages = false; changed() })
     }
 }
 
-internal fun callsSummary(s: UiState): String = when (s.callsFrom) {
-    CallsFrom.CHOSEN -> "Chosen (${s.chosenContacts.size})"
-    else -> s.callsFrom.label
+internal fun callsSummary(s: UiState): String = fromSummary(s.callsFrom, s.chosenContacts.size)
+
+private fun fromSummary(from: CallsFrom, chosen: Int) = if (from == CallsFrom.CHOSEN) "Chosen ($chosen)" else from.label
+
+/** The schedule only runs on the charger; turning it on by hand doesn't need it. */
+@Composable
+internal fun WhileChargingRow(s: UiState, p: Prefs, changed: () -> Unit) {
+    SwitchRow("Only while charging", "Unplug to pause, plug in to go on. Turning it on by hand ignores the charger", s.whileCharging) {
+        p.whileCharging = it; changed()
+    }
 }
 
 /** Ends bedtime when any alarm starts ringing; the wake-up time stays as the latest end. */

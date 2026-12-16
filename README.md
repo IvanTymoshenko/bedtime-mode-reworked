@@ -27,7 +27,7 @@
   <a href="../../releases"><img src="https://img.shields.io/github/downloads/IvanTymoshenko/bedtime-mode-reworked/total?label=downloads&color=4c6ef5" alt="Total downloads"></a>
   <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/IvanTymoshenko/bedtime-mode-reworked?label=latest&color=4c6ef5" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white" alt="Android 10+">
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/IvanTymoshenko/bedtime-mode-reworked?color=555" alt="MIT license"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-555" alt="PolyForm Noncommercial license"></a>
 </p>
 
 ---
@@ -62,6 +62,10 @@ Android 10+ phone, not just OPPO.
   through from starred contacts, people you pick, or all your contacts, and/or repeat callers
   (the same person calling twice within 20 minutes). Works for phone calls and calling apps
   like WhatsApp; the call rings and shows the call screen.
+- 💬 **Messages from people you choose** (optional, off by default: *Messages from*, under Sound).
+  Messages from starred contacts, people you pick, or all your contacts stay visible during
+  bedtime, with one short sound if you want it. Works for SMS and chat apps like WhatsApp. Group
+  chats stay hidden.
 - ☀️ **Gives everything back.** When bedtime ends (or when you turn it off), every hidden
   notification returns to the shade, untouched, with its buttons and actions still working.
 - 🌑 **Black & white screen** (Android 15+). Turns the screen grey during bedtime so it's less
@@ -75,6 +79,10 @@ Android 10+ phone, not just OPPO.
   different times. The setting shows your next alarm. The wake-up time becomes the latest bedtime
   can last, for days with no alarm. Works however bedtime was turned on (schedule, tile or app),
   with any clock app, and needs no extra permissions.
+- 🔌 **Only while charging** (optional, off by default, under Schedule). Scheduled bedtime runs
+  while the phone is on the charger: unplug it and everything is back, plug it in and bedtime goes
+  on. A short disconnect (under 10 seconds) doesn't count. Turning bedtime on by hand ignores the
+  charger.
 - ⚡ **Quick Settings tile** to turn bedtime on or off anytime, regardless of the schedule.
   Turning it back on resumes tonight's schedule and ends at the usual time. *Turn off for
   tonight* stays in place even if you change the bedtime or wake-up time afterwards.
@@ -85,7 +93,7 @@ Android 10+ phone, not just OPPO.
   If an app removed a notification during the night, you get a copy of it in the morning. Messages
   you already read (you had that app open during bedtime) don't come back, and nothing comes back twice.
 - ✅ **Allowed apps** that are never hidden, plus an option to hide or show system notifications.
-- 🎨 **Two looks.** *Fancy*: a dark screen with a 24-hour dial you drag to set your bedtime,
+- 🎨 **Two looks.** *Fancy* (the default): a dark screen with a 24-hour dial you drag to set your bedtime,
   everything in big rounded tiles, and 8 accent colours to choose from. *Classic*: simple Material
   cards. Switch any time.
 - 🔄 **In-app updates.** When a new version is out, you get a notification and a pop-up in the app
@@ -258,4 +266,8 @@ section to `CHANGELOG.md`, then run `scripts/release.sh`. Installed apps pick it
 
 ## License
 
-[MIT](LICENSE). Free to use, modify and share.
+[PolyForm Noncommercial 1.0.0](LICENSE). Free to use, change and share for any noncommercial
+purpose. Commercial use is not allowed: no selling it or a modified version of it, and no putting
+it or its features behind a paywall. Copies must keep the license and the copyright notice.
+
+Versions up to 1.4.2 were released under the MIT license.

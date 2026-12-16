@@ -140,7 +140,7 @@ object Updater {
         val lastNotified = if (p.notifiedVersion == r.version) p.notifiedAt else 0L
         val lastLater = if (p.updateLaterVersion == r.version) p.updateLaterAt else 0L
         if (now - maxOf(lastNotified, lastLater) < REMIND_EVERY) return
-        if (Bedtime.evaluate(p).active) return
+        if (Bedtime.evaluate(p).let { it.active || it.waiting }) return
         p.notifiedVersion = r.version
         p.notifiedAt = now
         notifyUpdate(ctx, r)

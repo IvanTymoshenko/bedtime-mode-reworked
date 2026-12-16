@@ -14,8 +14,9 @@ import java.time.format.DateTimeFormatter
  * "this one never came back" report can be traced. Users can share it from Settings → About.
  */
 object EventLog {
-    private const val MAX_LINES = 4000
-    private const val TRIM_TO = 3000
+    private const val MAX_BYTES = 600_000L
+    private const val TRIM_LINES = 3000
+    private const val TRIM_BYTES = 450_000
     private val fmt = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss.SSS").withZone(ZoneId.systemDefault())
 
     private fun file(ctx: Context) = File(ctx.applicationContext.filesDir, "events.log")
@@ -30,9 +31,11 @@ object EventLog {
             val f = file(ctx)
             f.appendText("${fmt.format(Instant.now())} $line\n")
             // Trim now and then, not on every write.
-            if (f.length() > 400_000) {
-                val lines = f.readLines()
-                if (lines.size > MAX_LINES) f.writeText(lines.takeLast(TRIM_TO).joinToString("\n", postfix = "\n"))
+            if (f.length() > MAX_BYTES) {
+                // By size too, so the next write is under the limit and doesn't read it all again.
+                var bytes = 0
+                val keep = f.readLines().takeLast(TRIM_LINES).takeLastWhile { bytes += it.length + 1; bytes <= TRIM_BYTES }
+                f.writeText(keep.joinToString("\n", postfix = "\n"))
             }
         }
     }

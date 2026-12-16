@@ -66,6 +66,9 @@ class BedtimeListenerService : NotificationListenerService() {
         private const val VERIFY_DELAY_MS = 15_000L
         private const val MAX_ATTEMPTS = 3
 
+        /** See the chat summary case in [onNotificationPosted]. */
+        private const val SUMMARY_DELAY_MS = 700L
+
         /** Channel of debug-only test notifications (see DebugNotifyReceiver). */
         const val DEBUG_TEST_CHANNEL = "debug_test"
     }
@@ -91,7 +94,14 @@ class BedtimeListenerService : NotificationListenerService() {
         }
         EventLog.log(this, "listener connected")
         val p = Prefs(this)
+        Power.watch(this, p.whileCharging)
         when {
+            // Restarted in the middle of a message's sound: mute again.
+            p.messageSoundUntil != 0L -> {
+                p.messageSoundUntil = 0L
+                Bedtime.sync(this, "listener-connected")
+                if (!p.appliedActive && p.pendingReturnKeys.isNotEmpty()) release(attempt = 1)
+            }
             Bedtime.evaluate(p).active != p.appliedActive -> Bedtime.sync(this, "listener-connected")
             p.appliedActive -> holdActive()
             p.pendingReturnKeys.isNotEmpty() -> release(attempt = 1)
@@ -134,12 +144,20 @@ class BedtimeListenerService : NotificationListenerService() {
         val st = Bedtime.evaluate(p)
         // Self-heal if an alarm was missed (e.g. the app got killed by the OEM).
         if (st.active != p.appliedActive) Bedtime.sync(this, "listener-drift")
-        if (st.active && p.endOnAlarm && isRingingAlarm(sbn)) {
+        if ((st.active || st.waiting) && p.endOnAlarm && isRingingAlarm(sbn)) {
             onAlarmRinging("notification from ${sbn.packageName}")
             return
         }
         RepeatCalls.onPosted(this, sbn, st, p)
+        MessageAlert.onPosted(this, sbn, st, p)
         if (st.active && st.endsAt != null) {
+            if (Messages.enabled(p) && Messages.isChatSummary(sbn)) {
+                // Hiding a summary hides every chat under it, and the chats are often posted just
+                // after it: wait for them, then look whether an allowed one is there.
+                handler.removeCallbacks(lateSummaries)
+                handler.postDelayed(lateSummaries, SUMMARY_DELAY_MS)
+                return
+            }
             if (hold(sbn, st.endsAt, p)) StatusNotification.update(this, st, p)
         } else {
             Returns.returned(this, p, sbn.key)
@@ -158,6 +176,8 @@ class BedtimeListenerService : NotificationListenerService() {
 
     // ---------- Holding ----------
 
+    private val lateSummaries = Runnable { holdActive() }
+
     fun holdActive() {
         val p = Prefs(this)
         val st = Bedtime.evaluate(p)
@@ -171,6 +191,7 @@ class BedtimeListenerService : NotificationListenerService() {
         var any = false
         for (sbn in all) {
             if (!p.hideExisting && sbn.postTime < p.sessionStartedAt && sbn.key !in p.heldKeys) continue
+            if (Messages.enabled(p) && Messages.isChatSummary(sbn) && all.any { it.groupKey == sbn.groupKey && Messages.allowed(this, p, it) }) continue
             any = hold(sbn, endsAt, p) || any
         }
         if (any) StatusNotification.update(this, st, p)
@@ -186,6 +207,7 @@ class BedtimeListenerService : NotificationListenerService() {
             n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0 -> false
             n.category == Notification.CATEGORY_CALL -> false
             n.category == Notification.CATEGORY_ALARM -> false
+            Messages.allowed(this, p, sbn) -> false
             else -> true
         }
     }
@@ -244,6 +266,9 @@ class BedtimeListenerService : NotificationListenerService() {
      * [MAX_ATTEMPTS] the rest is given up on: usually its app removed it during the night.
      */
     private fun release(attempt: Int) {
+        // A new release replaces an older one's checks (unplugged, plugged in, unplugged again).
+        nextCheck?.let(handler::removeCallbacks)
+        nextCheck = null
         val p = Prefs(this)
         if (p.appliedActive) return // a new session started; they'll come back after that one
         val active = activeKeys() ?: return
@@ -258,8 +283,10 @@ class BedtimeListenerService : NotificationListenerService() {
             return
         }
         resnooze(todo, "notifications (attempt $attempt)")
-        handler.postDelayed({ release(attempt + 1) }, VERIFY_DELAY_MS)
+        nextCheck = Runnable { release(attempt + 1) }.also { handler.postDelayed(it, VERIFY_DELAY_MS) }
     }
+
+    private var nextCheck: Runnable? = null
 
     // ---------- Ending on alarm ----------
 
@@ -312,7 +339,8 @@ class BedtimeListenerService : NotificationListenerService() {
 
     private fun onAlarmRinging(source: String) {
         val p = Prefs(this)
-        if (!p.endOnAlarm || !Bedtime.evaluate(p).active) return
+        // Also while waiting for the charger: plugging in after the alarm must not start it again.
+        if (!p.endOnAlarm || !Bedtime.evaluate(p).let { it.active || it.waiting }) return
         EventLog.log(this, "alarm ringing ($source); ending bedtime")
         // We may be inside Bedtime.sync(); end the session after it finishes.
         handler.post { Bedtime.stopNow(this) }

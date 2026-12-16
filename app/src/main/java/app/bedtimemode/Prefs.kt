@@ -9,8 +9,9 @@ enum class OverrideMode { NONE, ON, OFF }
 
 /** All persisted state. Plain SharedPreferences: small, synchronous, readable from any component. */
 class Prefs(context: Context) {
+    internal val app: Context = context.applicationContext
     val sp: SharedPreferences =
-        context.applicationContext.getSharedPreferences("bedtime", Context.MODE_PRIVATE)
+        app.getSharedPreferences("bedtime", Context.MODE_PRIVATE)
 
     // --- Schedule ---
     var scheduleEnabled: Boolean
@@ -31,6 +32,11 @@ class Prefs(context: Context) {
         get() = sp.getStringSet("days", null)?.mapNotNull { runCatching { DayOfWeek.valueOf(it) }.getOrNull() }?.toSet()
             ?: DayOfWeek.entries.toSet()
         set(v) = sp.edit { putStringSet("days", v.map { it.name }.toSet()) }
+
+    /** The schedule only runs while the phone is on the charger (see [Power]). */
+    var whileCharging: Boolean
+        get() = sp.getBoolean("while_charging", false)
+        set(v) = sp.edit { putBoolean("while_charging", v) }
 
     // --- Options ---
     var useDnd: Boolean
@@ -61,6 +67,21 @@ class Prefs(context: Context) {
     var chosenContacts: List<ChosenContact>
         get() = ChosenContact.listFrom(sp.getString("chosen_contacts", null))
         set(v) = sp.edit { putString("chosen_contacts", ChosenContact.listToJson(v)) }
+
+    /** Whose messages stay visible (see [Messages]). */
+    var messagesFrom: CallsFrom
+        get() = sp.getString("messages_from", null)?.let { runCatching { CallsFrom.valueOf(it) }.getOrNull() } ?: CallsFrom.NOBODY
+        set(v) = sp.edit { putString("messages_from", v.name) }
+
+    /** Contacts picked for [messagesFrom] = [CallsFrom.CHOSEN]; separate from [chosenContacts]. */
+    var messageContacts: List<ChosenContact>
+        get() = ChosenContact.listFrom(sp.getString("message_contacts", null))
+        set(v) = sp.edit { putString("message_contacts", ChosenContact.listToJson(v)) }
+
+    /** Messages from [messagesFrom] also make one short sound (see [MessageAlert]). */
+    var messageSound: Boolean
+        get() = sp.getBoolean("message_sound", false)
+        set(v) = sp.edit { putBoolean("message_sound", v) }
 
     /** End the session as soon as an alarm starts ringing (any clock app). */
     var endOnAlarm: Boolean
@@ -136,6 +157,23 @@ class Prefs(context: Context) {
         get() = sp.getStringSet("held_keys", emptySet())!!.toSet()
         set(v) = sp.edit { putStringSet("held_keys", v) }
 
+    /**
+     * "Only while charging": a night interrupted by unplugging continues as the same night in
+     * [History] when the charger is back. [nightEndsAt] is set only during such a break.
+     */
+    var nightStartedAt: Long
+        get() = sp.getLong("night_started_at", 0L)
+        set(v) = sp.edit { putLong("night_started_at", v) }
+
+    var nightEndsAt: Long
+        get() = sp.getLong("night_ends_at", 0L)
+        set(v) = sp.edit { putLong("night_ends_at", v) }
+
+    /** Everything hidden so far tonight, before the current session. */
+    var nightKeys: Set<String>
+        get() = sp.getStringSet("night_keys", emptySet())!!.toSet()
+        set(v) = sp.edit { putStringSet("night_keys", v) }
+
     /** Keys held in the last finished session that haven't come back to the shade yet. */
     var pendingReturnKeys: Set<String>
         get() = sp.getStringSet("pending_return_keys", emptySet())!!.toSet()
@@ -146,9 +184,13 @@ class Prefs(context: Context) {
         get() = sp.getString("history", "[]")!!
         set(v) = sp.edit { putString("history", v) }
 
-    /** Main screen look: false = classic Material cards, true = "fancy" dial + tiles. */
+    /**
+     * Main screen look: false = classic Material cards, true = "fancy" dial + tiles. Fancy is the
+     * default since 1.5, saved at the end of onboarding; people who set up earlier and never
+     * picked a look keep classic.
+     */
     var fancyUi: Boolean
-        get() = sp.getBoolean("fancy_ui", false)
+        get() = sp.getBoolean("fancy_ui", !onboardingDone)
         set(v) = sp.edit { putBoolean("fancy_ui", v) }
 
     /** Accent colour id for the Fancy look (see ui/Fancy.kt `Accents`); null = default (blue). */
@@ -209,6 +251,11 @@ class Prefs(context: Context) {
     var ringThroughUntil: Long
         get() = sp.getLong("ring_through_until", 0L)
         set(v) = sp.edit { putLong("ring_through_until", v) }
+
+    /** Muting is lifted until then for a message's short sound (see [MessageAlert]); 0 = not. */
+    var messageSoundUntil: Long
+        get() = sp.getLong("message_sound_until", 0L)
+        set(v) = sp.edit { putLong("message_sound_until", v) }
 
     // --- Grey screen tile (independent of bedtime) ---
     /** The user wants the grey screen on (from the tile). The system rule is the actual state. */

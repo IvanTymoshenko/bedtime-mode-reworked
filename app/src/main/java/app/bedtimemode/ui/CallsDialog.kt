@@ -41,21 +41,26 @@ import app.bedtimemode.ChosenContact
 import app.bedtimemode.Dnd
 import app.bedtimemode.Prefs
 
-private fun CallsFrom.hint() = when (this) {
-    CallsFrom.NOBODY -> "No calls ring (repeat callers still can, if that's on)"
+private fun CallsFrom.hint(messages: Boolean) = when (this) {
+    CallsFrom.NOBODY -> if (messages) "All messages are hidden" else "No calls ring (repeat callers still can, if that's on)"
     CallsFrom.STARRED -> "Contacts you starred in your Contacts app"
     CallsFrom.CHOSEN -> "Only the people you pick here"
     CallsFrom.CONTACTS -> "Anyone saved in your contacts"
 }
 
-/** "Calls from": whose calls ring through while bedtime mutes the phone. */
+/** "Calls from": whose calls ring through while bedtime mutes the phone; or, with [messages], "Messages from". */
 @Composable
-fun CallsDialog(prefs: Prefs, onDismiss: () -> Unit) {
+fun CallsDialog(prefs: Prefs, messages: Boolean = false, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    var from by remember { mutableStateOf(prefs.callsFrom) }
-    var chosen by remember { mutableStateOf(prefs.chosenContacts) }
+    var from by remember { mutableStateOf(if (messages) prefs.messagesFrom else prefs.callsFrom) }
+    var chosen by remember { mutableStateOf(if (messages) prefs.messageContacts else prefs.chosenContacts) }
     var hasPermission by remember { mutableStateOf(Callers.hasContactsPermission(ctx)) }
     var denials by remember { mutableIntStateOf(0) }
+
+    fun saveChosen(list: List<ChosenContact>) {
+        chosen = list
+        if (messages) prefs.messageContacts = list else prefs.chosenContacts = list
+    }
 
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         hasPermission = ok
@@ -64,15 +69,17 @@ fun CallsDialog(prefs: Prefs, onDismiss: () -> Unit) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val c = r.data?.data?.let { readPicked(ctx, it) } ?: return@rememberLauncherForActivityResult
         if (chosen.none { Callers.sameNumber(it.number, c.number) }) {
-            chosen = chosen + c
-            prefs.chosenContacts = chosen
+            saveChosen(chosen + c)
         }
     }
 
     fun select(f: CallsFrom) {
         from = f
-        prefs.callsFrom = f
-        Dnd.refreshRule(ctx)
+        if (messages) prefs.messagesFrom = f
+        else {
+            prefs.callsFrom = f
+            Dnd.refreshRule(ctx)
+        }
         if (f.needsContacts && !hasPermission) askPermission.launch(Manifest.permission.READ_CONTACTS)
     }
 
@@ -80,11 +87,13 @@ fun CallsDialog(prefs: Prefs, onDismiss: () -> Unit) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Calls from", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Text(if (messages) "Messages from" else "Calls from", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     TextButton(onClick = onDismiss) { Text("Done") }
                 }
                 Text(
-                    "Whose calls still ring while bedtime mutes the phone. Works for phone calls and " +
+                    if (messages) "Whose messages stay visible during bedtime. Works for SMS and chat apps like " +
+                        "WhatsApp (matched by the name saved in your contacts). Group chats stay hidden."
+                    else "Whose calls still ring while bedtime mutes the phone. Works for phone calls and " +
                         "for calling apps like WhatsApp (matched by name there).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -100,14 +109,14 @@ fun CallsDialog(prefs: Prefs, onDismiss: () -> Unit) {
                         RadioButton(selected = from == f, onClick = null)
                         Column(Modifier.padding(start = 12.dp)) {
                             Text(f.label, style = MaterialTheme.typography.bodyLarge)
-                            Text(f.hint(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(f.hint(messages), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
 
                 if (from.needsContacts && !hasPermission) {
                     Text(
-                        "This needs access to your contacts, to see who is calling. Nothing leaves the phone.",
+                        "This needs access to your contacts, to see who is ${if (messages) "writing" else "calling"}. Nothing leaves the phone.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(top = 8.dp),
@@ -143,8 +152,7 @@ fun CallsDialog(prefs: Prefs, onDismiss: () -> Unit) {
                                 Text(c.number, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             TextButton(onClick = {
-                                chosen = chosen - c
-                                prefs.chosenContacts = chosen
+                                saveChosen(chosen - c)
                             }) { Text("Remove") }
                         }
                     }

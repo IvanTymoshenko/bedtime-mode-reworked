@@ -12,7 +12,7 @@ import android.service.notification.StatusBarNotification
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Whose calls ring through during bedtime (repeat callers are a separate switch). */
+/** Whose calls ring through, or whose messages get through, during bedtime. */
 enum class CallsFrom(val label: String, val needsContacts: Boolean = false) {
     NOBODY("Nobody"),
     STARRED("Starred contacts", needsContacts = true),
@@ -69,9 +69,12 @@ object Callers {
         ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
     /** Whether this caller may ring through. Without the Contacts permission only [CallsFrom.CHOSEN] can match. */
-    fun allowed(ctx: Context, p: Prefs, c: Caller): Boolean = when (p.callsFrom) {
+    fun allowed(ctx: Context, p: Prefs, c: Caller): Boolean = allowed(ctx, p.callsFrom, p.chosenContacts, c)
+
+    /** Same rule for any "from" setting (calls, messages). */
+    fun allowed(ctx: Context, from: CallsFrom, chosen: List<ChosenContact>, c: Caller): Boolean = when (from) {
         CallsFrom.NOBODY -> false
-        CallsFrom.CHOSEN -> p.chosenContacts.any { matches(it, c) }
+        CallsFrom.CHOSEN -> chosen.any { matches(it, c) }
         CallsFrom.STARRED -> hasContactsPermission(ctx) && runCatching { lookup(ctx, c) == true }.getOrDefault(false)
         CallsFrom.CONTACTS -> hasContactsPermission(ctx) && runCatching { lookup(ctx, c) != null }.getOrDefault(false)
     }

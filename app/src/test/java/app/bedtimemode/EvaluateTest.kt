@@ -112,4 +112,60 @@ class EvaluateTest {
     @Test fun expiredOverrideIsCleared() {
         assertEquals(OverrideMode.NONE to 0L, afterChange(night, at(3, 12), OverrideMode.OFF, ms(at(3, 8))))
     }
+
+    // --- Only while charging ---
+
+    @Test fun scheduledNightWaitsForTheCharger() {
+        val st = Bedtime.needCharger(eval(night, at(2, 23))) { false }
+        assertFalse(st.active)
+        assertTrue(st.waiting)
+        assertNull(st.endsAt)
+        // Still wakes up when the night is over.
+        assertEquals(ms(at(3, 8)), st.nextChangeAt)
+    }
+
+    @Test fun scheduledNightRunsOnTheCharger() {
+        val st = eval(night, at(2, 23))
+        assertEquals(st, Bedtime.needCharger(st) { true })
+    }
+
+    @Test fun manualOnIgnoresTheCharger() {
+        val until = Bedtime.manualOnUntil(night, at(2, 23), whileCharging = true)
+        assertEquals(ms(at(3, 8)), until)
+        val st = eval(night, at(2, 23), OverrideMode.ON, until!!)
+        assertEquals(st, Bedtime.needCharger(st) { false })
+        assertTrue(st.active)
+    }
+
+    @Test fun daytimeAndPausedNightsDontWait() {
+        assertFalse(Bedtime.needCharger(eval(night, at(3, 12))) { false }.waiting)
+        assertFalse(Bedtime.needCharger(eval(night, at(3, 2), OverrideMode.OFF, ms(at(3, 8)))) { false }.waiting)
+    }
+
+    @Test fun manualOnStaysWhenTimesChangeDuringAChargingNight() {
+        val cfg = night.copy(endMinute = 7 * 60)
+        val r = Bedtime.overrideAfterScheduleChange(cfg, OverrideMode.ON, ms(at(3, 8)), at(2, 23), whileCharging = true)
+        assertEquals(OverrideMode.ON to ms(at(3, 7)), r)
+    }
+
+    @Test fun shortUnplugDoesntCount() {
+        assertTrue(Power.inGrace(1_000, 1_000 + Power.GRACE_MS - 1))
+        assertFalse(Power.inGrace(1_000, 1_000 + Power.GRACE_MS))
+        assertFalse(Power.inGrace(0, 5))
+    }
+
+    @Test fun interruptedNightIsOneNight() {
+        val first = SessionRecord(100, 200, 3, 2, emptyMap(), missing = listOf("0|c|1"))
+        val r = Returns.continued(
+            first, end = 400,
+            night = setOf("0|a|1", "0|b|1", "0|c|1", "0|d|1"),
+            again = setOf("0|a|1", "0|d|1"),
+            pending = setOf("0|a|1", "0|d|1"),
+        )
+        assertEquals(100L, r.start)
+        assertEquals(400L, r.end)
+        assertEquals(4, r.held)
+        assertEquals(1, r.returned) // only b is back so far
+        assertEquals(listOf("0|c|1"), r.missing)
+    }
 }

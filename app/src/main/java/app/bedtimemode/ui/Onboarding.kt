@@ -73,6 +73,7 @@ fun Onboarding(onDone: () -> Unit) {
         if (stepIndex < steps.lastIndex) {
             stepIndex++
         } else {
+            prefs.fancyUi = prefs.fancyUi // save the default look while this is still a new install
             prefs.onboardingDone = true
             Bedtime.sync(ctx, "onboarding-done")
             onDone()

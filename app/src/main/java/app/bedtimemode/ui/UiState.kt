@@ -14,7 +14,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.bedtimemode.Alarms
 import app.bedtimemode.Bedtime
 import app.bedtimemode.BedtimeListenerService
@@ -45,6 +48,10 @@ internal data class UiState(
     val repeatCallers: Boolean,
     val chosenContacts: List<ChosenContact>,
     val contactsPermission: Boolean,
+    val messagesFrom: CallsFrom,
+    val messageContacts: List<ChosenContact>,
+    val messageSound: Boolean,
+    val whileCharging: Boolean,
     val endOnAlarm: Boolean,
     val nextAlarm: Long?,
     val greyOnSchedule: Boolean,
@@ -77,6 +84,10 @@ private fun readStateNow(ctx: Context, p: Prefs) = UiState(
     repeatCallers = p.repeatCallers,
     chosenContacts = p.chosenContacts,
     contactsPermission = Callers.hasContactsPermission(ctx),
+    messagesFrom = p.messagesFrom,
+    messageContacts = p.messageContacts,
+    messageSound = p.messageSound,
+    whileCharging = p.whileCharging,
     endOnAlarm = p.endOnAlarm,
     nextAlarm = Alarms.nextUserAlarm(ctx),
     greyOnSchedule = p.greyOnSchedule,
@@ -116,9 +127,13 @@ internal fun rememberUiState(prefs: Prefs): UiState {
         tick++
         onPauseOrDispose { }
     }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(30_000); tick++
+    // Only while the app is on the screen.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(30_000); tick++
+            }
         }
     }
     return remember(tick) { readState(ctx, prefs) }

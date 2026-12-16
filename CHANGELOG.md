@@ -1,5 +1,12 @@
 # Changelog — Bedtime Mode Reworked
 
+## 1.5.0
+- New: "Only while charging" (Schedule, off by default). Scheduled bedtime runs while the phone is on the charger: unplug for a quick check and everything is back, plug in and bedtime goes on. A loose cable or a nudge on a wireless charger doesn't count, and turning bedtime on by hand ignores the charger. Idea and first version by @thebestnom, thank you!
+- New: "Messages from" (Sound, off by default). Messages from starred contacts, people you choose, or all contacts stay visible during bedtime. SMS and chat apps like WhatsApp; group chats stay hidden. "Sound for these messages" adds one short sound. Requested by @Shakmax-26, thank you!
+- The Fancy look is now the default for new installs. If you already use the app, your look stays as it is
+- Less work in the background: the app no longer refreshes its screen when you can't see it, and its log is trimmed more efficiently
+- New license: free for noncommercial use only (PolyForm Noncommercial)
+
 ## 1.4.2
 - Times follow your phone's 12/24-hour setting everywhere (time pickers, clock, status notice). Before, the picker was always 24-hour, so "9:30" could end up as 9:30 in the morning
 - Changing your bedtime or wake-up time after "Turn off for tonight" keeps the pause instead of turning bedtime back on
