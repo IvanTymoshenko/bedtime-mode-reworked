@@ -152,6 +152,16 @@ class Prefs(context: Context) {
         get() = sp.getLong("session_ends_at", 0L)
         set(v) = sp.edit { putLong("session_ends_at", v) }
 
+    /** End of the scheduled window in which the current charging session began. */
+    var chargingUntil: Long
+        get() = sp.getLong("charging_until", 0L)
+        set(v) = sp.edit { putLong("charging_until", v) }
+
+    /** A ringing alarm suppresses scheduled charging bedtime until this window ends. */
+    var alarmSuppressedUntil: Long
+        get() = sp.getLong("alarm_suppressed_until", 0L)
+        set(v) = sp.edit { putLong("alarm_suppressed_until", v) }
+
     /** Keys of notifications snoozed in the current session (unique, so re-holds don't double count). */
     var heldKeys: Set<String>
         get() = sp.getStringSet("held_keys", emptySet())!!.toSet()

@@ -131,7 +131,7 @@ class EvaluateTest {
 
     @Test fun manualOnIgnoresTheCharger() {
         val until = Bedtime.manualOnUntil(night, at(2, 23), whileCharging = true)
-        assertEquals(ms(at(3, 8)), until)
+        assertEquals(Bedtime.FOREVER, until)
         val st = eval(night, at(2, 23), OverrideMode.ON, until!!)
         assertEquals(st, Bedtime.needCharger(st) { false })
         assertTrue(st.active)
@@ -145,7 +145,36 @@ class EvaluateTest {
     @Test fun manualOnStaysWhenTimesChangeDuringAChargingNight() {
         val cfg = night.copy(endMinute = 7 * 60)
         val r = Bedtime.overrideAfterScheduleChange(cfg, OverrideMode.ON, ms(at(3, 8)), at(2, 23), whileCharging = true)
-        assertEquals(OverrideMode.ON to ms(at(3, 7)), r)
+        assertEquals(OverrideMode.ON to Bedtime.FOREVER, r)
+    }
+
+    @Test fun manualOffInChargingModeLastsUntilAChargerTransition() {
+        val st = eval(night, at(2, 23), OverrideMode.OFF, Bedtime.FOREVER)
+        assertFalse(st.active)
+        assertTrue(st.manual)
+        assertNull(st.nextChangeAt)
+        assertEquals(ms(at(3, 21)), st.nextStartAt)
+    }
+
+    @Test fun chargingSessionContinuesPastScheduleEndUntilUnplugged() {
+        val scheduledEnd = ms(at(3, 8))
+        val afterEnd = eval(night, at(3, 9))
+        val stillCharging = Bedtime.continueChargingSession(afterEnd, appliedActive = true,
+            chargingUntil = scheduledEnd, connected = true, now = ms(at(3, 9)))
+        assertTrue(stillCharging.active)
+        assertEquals(Bedtime.FOREVER, stillCharging.endsAt)
+        assertNull(stillCharging.nextChangeAt)
+
+        val unplugged = Bedtime.continueChargingSession(afterEnd, appliedActive = true,
+            chargingUntil = scheduledEnd, connected = false, now = ms(at(3, 9)))
+        assertFalse(unplugged.active)
+    }
+
+    @Test fun alarmSuppressionBlocksRestartUntilScheduleEnd() {
+        val scheduled = eval(night, at(2, 23))
+        val suppressed = Bedtime.suppressForAlarm(scheduled, ms(at(3, 8)), ms(at(3, 6, 50)))
+        assertFalse(suppressed.active)
+        assertFalse(suppressed.waiting)
     }
 
     @Test fun shortUnplugDoesntCount() {

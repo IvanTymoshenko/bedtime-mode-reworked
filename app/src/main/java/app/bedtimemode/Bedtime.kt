@@ -39,10 +39,49 @@ object Bedtime {
 
     fun evaluate(p: Prefs, now: Long = System.currentTimeMillis()): Status {
         val st = evaluate(config(p), p.overrideMode, p.overrideUntil, zoned(now))
-        // Unplugging to answer an allowed call must not cut its ringing: the night ends after it.
-        return if (!p.whileCharging) st
-        else needCharger(st) { Power.connected(p.app) || RepeatCalls.ringingThrough(p, now) }
+        if (!p.whileCharging) return st
+
+        // An alarm ends this scheduled charging window, even if the phone is reconnected.
+        if (p.alarmSuppressedUntil > now) {
+            return suppressForAlarm(st, p.alarmSuppressedUntil, now)
+        }
+        if (p.alarmSuppressedUntil != 0L && p.alarmSuppressedUntil <= now) {
+            p.alarmSuppressedUntil = 0L
+        }
+
+        // Manual overrides bypass the charger. Power.onEvent clears either override on the next
+        // plug/unplug transition, returning control to the scheduled charging rules.
+        if (st.manual) return st
+
+        val connected = Power.connected(p.app) || RepeatCalls.ringingThrough(p, now)
+        if (st.active && connected) {
+            // Remember the window that admitted this charging session. It remains active past
+            // the scheduled end, but only until the charger is actually disconnected.
+            st.endsAt?.let { p.chargingUntil = it }
+            return st
+        }
+
+        // The scheduled window has ended, but the already-running charging session is still on.
+        // Keep an already-running charging session alive after the schedule boundary.
+        val continued = continueChargingSession(st, p.appliedActive, p.chargingUntil, connected, now)
+        if (continued.active) return continued
+
+        // Unplugging to answer an allowed call must not cut its ringing.
+        return needCharger(continued) { connected }
     }
+
+    /** Continue a previously admitted charging session beyond its scheduled end. */
+    internal fun continueChargingSession(
+        st: Status, appliedActive: Boolean, chargingUntil: Long, connected: Boolean, now: Long,
+    ): Status =
+        if (!st.active && appliedActive && chargingUntil != 0L && now >= chargingUntil && connected)
+            Status(true, FOREVER, null, manual = false)
+        else st
+
+    /** An alarm suppresses the scheduled session until its window has ended. */
+    internal fun suppressForAlarm(st: Status, suppressedUntil: Long, now: Long): Status =
+        if (suppressedUntil > now && !st.manual) st.copy(active = false, endsAt = null, waiting = false)
+        else st
 
     /**
      * Pure rule for "Only while charging": a scheduled night without the charger waits. Turned on
@@ -61,8 +100,9 @@ object Bedtime {
             when (mode) {
                 OverrideMode.ON -> return Status(true, until, until.takeIf { it != FOREVER }, manual = true)
                 OverrideMode.OFF -> {
-                    val next = Schedule.nextStart(cfg, Instant.ofEpochMilli(until).atZone(now.zone))?.toEpochMs()
-                    return Status(false, null, until, manual = true, nextStartAt = next)
+                    val next = if (until == FOREVER) Schedule.nextStart(cfg, now)?.toEpochMs()
+                        else Schedule.nextStart(cfg, Instant.ofEpochMilli(until).atZone(now.zone))?.toEpochMs()
+                    return Status(false, null, until.takeIf { it != FOREVER }, manual = true, nextStartAt = next)
                 }
                 OverrideMode.NONE -> Unit
             }
@@ -76,14 +116,12 @@ object Bedtime {
     }
 
     /**
-     * Where a manual ON should end: the end of the next scheduled night (so forgetting it on
-     * can't hide notifications all day), or [FOREVER] when there is no schedule. Null means a
-     * scheduled night is running right now, so "on" just means following the schedule. With
-     * [whileCharging] the schedule alone may be waiting for the charger, so "on" then lasts
-     * until the end of the running night.
+     * Where a manual ON should end. Without charging mode it follows the next scheduled night;
+     * with charging mode it is a temporary override cleared by the next charger transition.
      */
     fun manualOnUntil(cfg: ScheduleConfig, now: ZonedDateTime, whileCharging: Boolean = false): Long? {
-        Schedule.sessionAt(cfg, now)?.let { (_, end) -> return if (whileCharging) end.toEpochMs() else null }
+        if (whileCharging) return FOREVER
+        if (Schedule.sessionAt(cfg, now) != null) return null
         return Schedule.nextStart(cfg, now)
             ?.plusMinutes(Schedule.durationMinutes(cfg).toLong())
             ?.toEpochMs() ?: FOREVER
@@ -106,6 +144,7 @@ object Bedtime {
     ): Pair<OverrideMode, Long> {
         val none = OverrideMode.NONE to 0L
         if (until <= now.toEpochMs()) return none
+        if (whileCharging && mode != OverrideMode.NONE) return mode to FOREVER
         return when (mode) {
             OverrideMode.NONE -> none
             OverrideMode.OFF -> {
@@ -124,20 +163,38 @@ object Bedtime {
         if (mode == OverrideMode.NONE) p.clearOverride() else p.setOverride(mode, until)
     }
 
-    /** Manual ON from the app / tile / notification. If a scheduled night was paused, this resumes it. */
+    /** Manual ON from the app / tile / notification. With charging enabled it lasts to a charger transition. */
     fun startNow(ctx: Context) {
         val p = Prefs(ctx)
-        val until = manualOnUntil(config(p), zoned(System.currentTimeMillis()), p.whileCharging)
+        val until = if (p.whileCharging) FOREVER
+            else manualOnUntil(config(p), zoned(System.currentTimeMillis()))
         if (until == null) p.clearOverride() else p.setOverride(OverrideMode.ON, until)
         sync(ctx, "start-now")
     }
 
-    /** Manual OFF. During a scheduled night it's off for the rest of that night only. */
+    /** Manual OFF. With charging enabled it lasts to a charger transition. */
     fun stopNow(ctx: Context) {
         val p = Prefs(ctx)
-        val until = manualOffUntil(config(p), zoned(System.currentTimeMillis()))
+        val until = if (p.whileCharging) FOREVER
+            else manualOffUntil(config(p), zoned(System.currentTimeMillis()))
         if (until == null) p.clearOverride() else p.setOverride(OverrideMode.OFF, until)
         sync(ctx, "stop-now")
+    }
+
+    /** An alarm ends the current charging window without creating a manual override. */
+    fun stopForAlarm(ctx: Context) {
+        val p = Prefs(ctx)
+        val now = System.currentTimeMillis()
+        if (p.whileCharging) {
+            p.alarmSuppressedUntil = Schedule.sessionAt(config(p), zoned(now))
+                ?.second?.toInstant()?.toEpochMilli() ?: 0L
+            p.chargingUntil = 0L
+            p.clearOverride()
+        } else {
+            val until = manualOffUntil(config(p), zoned(now))
+            if (until == null) p.clearOverride() else p.setOverride(OverrideMode.OFF, until)
+        }
+        sync(ctx, "alarm-ringing")
     }
 
     fun toggle(ctx: Context) {
@@ -151,6 +208,8 @@ object Bedtime {
         val p = Prefs(app)
         val now = System.currentTimeMillis()
         if (p.overrideMode != OverrideMode.NONE && p.overrideUntil <= now) p.clearOverride()
+        if (!p.whileCharging || !p.appliedActive) p.chargingUntil = 0L
+        if (!p.whileCharging) p.alarmSuppressedUntil = 0L
 
         Power.watch(app, p.whileCharging)
         val st = evaluate(p, now)
@@ -178,6 +237,7 @@ object Bedtime {
         } else if (ending) {
             Returns.endSession(app, p, now, reason, waiting = st.waiting)
             p.appliedActive = false
+            p.chargingUntil = 0L
             RepeatCalls.clear(p)
             // Release held notifications while DND is still on, so they come back silently,
             // then lift DND a few seconds later.

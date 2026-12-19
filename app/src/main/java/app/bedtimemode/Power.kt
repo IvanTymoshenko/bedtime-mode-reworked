@@ -65,15 +65,24 @@ object Power {
     private fun onEvent(ctx: Context, plugged: Boolean) {
         lastEventAt = SystemClock.elapsedRealtime()
         main.removeCallbacksAndMessages(null)
-        val st = Bedtime.evaluate(Prefs(ctx))
-        // Daytime, or turned on by hand: the charger changes nothing.
-        if (!st.active || st.manual) return
+        val p = Prefs(ctx)
+
+        // Both manual ON and OFF are one-transition overrides. A charger event hands control
+        // back to the scheduled charging rules.
+        val hadOverride = p.overrideMode != OverrideMode.NONE
+        if (hadOverride) {
+            p.clearOverride()
+            EventLog.log(ctx, "charger transition cleared manual override")
+        }
         EventLog.log(ctx, if (plugged) "charger connected" else "charger unplugged")
+
         if (plugged) {
             Bedtime.sync(ctx, "charger-connected")
             return
         }
-        // Keep the CPU on for the grace time, so bedtime ends on time with the screen off.
+        if (!hadOverride && !p.appliedActive) return
+
+        // Keep the CPU on for the grace time, so a brief cable bump doesn't end bedtime.
         val lock = wake ?: ctx.getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bedtime:unplugged")
             .apply { setReferenceCounted(false) }.also { wake = it }
