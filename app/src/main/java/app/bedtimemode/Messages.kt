@@ -4,6 +4,7 @@ import android.app.Notification
 import android.content.Context
 import android.net.Uri
 import android.service.notification.StatusBarNotification
+import androidx.core.app.NotificationCompat
 
 /**
  * "Messages from" ([Prefs.messagesFrom]): messages from these people are not hidden, and can make one
@@ -30,10 +31,11 @@ object Messages {
         if (isSummary(n) || !looksLikeMessage(n)) return null
         val ex = n.extras
         val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-        @Suppress("DEPRECATION")
-        val last = Notification.MessagingStyle.Message
-            .getMessagesFromBundleArray(ex.getParcelableArray(Notification.EXTRA_MESSAGES)).lastOrNull()
-        val sender = last?.senderPerson
+        // Android's getMessagesFromBundleArray() requires API 30; use AndroidX
+        // to keep message parsing compatible with the app's API 29 minimum.
+        val last = NotificationCompat.MessagingStyle
+            .extractMessagingStyleFromNotification(n)?.messages?.lastOrNull()
+        val sender = last?.person
         val senderName = sender?.name?.toString()?.trim()
         if (isGroup(
                 flag = ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false),
