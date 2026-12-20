@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.ivantymoshenko.bedtimemode"
         minSdk = 29
         targetSdk = 36
-        versionCode = 15
-        versionName = "1.5.2"
+        versionCode = 16
+        versionName = "1.5.3"
         // GitHub repo used for in-app update checks (owner/name).
         buildConfigField("String", "GITHUB_REPO", "\"IvanTymoshenko/bedtime-mode-reworked\"")
     }

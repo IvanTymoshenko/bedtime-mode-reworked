@@ -123,11 +123,11 @@ object Bedtime {
      * Where a manual ON should end: the end of the next scheduled night (so forgetting it on
      * can't hide notifications all day), or [FOREVER] when there is no schedule. Null means a
      * scheduled night is running right now, so "on" just means following the schedule. With
-     * [whileCharging] it is a temporary override that lasts until a real charger change.
+     * [whileCharging] the schedule alone may be waiting for the charger, so "on" during a night
+     * lasts until its end. A real charger change clears it earlier ([Power]).
      */
     fun manualOnUntil(cfg: ScheduleConfig, now: ZonedDateTime, whileCharging: Boolean = false): Long? {
-        if (whileCharging) return FOREVER
-        if (Schedule.sessionAt(cfg, now) != null) return null
+        Schedule.sessionAt(cfg, now)?.let { (_, end) -> return if (whileCharging) end.toEpochMs() else null }
         return Schedule.nextStart(cfg, now)
             ?.plusMinutes(Schedule.durationMinutes(cfg).toLong())
             ?.toEpochMs() ?: FOREVER
@@ -150,7 +150,7 @@ object Bedtime {
     ): Pair<OverrideMode, Long> {
         val none = OverrideMode.NONE to 0L
         if (until <= now.toEpochMs()) return none
-        if (whileCharging && mode != OverrideMode.NONE) return mode to FOREVER
+        if (whileCharging && mode == OverrideMode.OFF) return mode to FOREVER
         return when (mode) {
             OverrideMode.NONE -> none
             OverrideMode.OFF -> {

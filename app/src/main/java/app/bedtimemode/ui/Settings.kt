@@ -157,7 +157,8 @@ private fun fromSummary(from: CallsFrom, chosen: Int) = if (from == CallsFrom.CH
 @Composable
 internal fun WhileChargingRow(s: UiState, p: Prefs, changed: () -> Unit) {
     SwitchRow("Only while charging", "Starts on the charger and runs until you unplug. A real plug or unplug also resets a manual on/off", s.whileCharging) {
-        p.whileCharging = it; changed()
+        // A manual on/off made for one mode would never end in the other one.
+        p.whileCharging = it; p.clearOverride(); changed()
     }
 }
 

@@ -131,14 +131,15 @@ class EvaluateTest {
 
     @Test fun manualOnIgnoresTheCharger() {
         val until = Bedtime.manualOnUntil(night, at(2, 23), whileCharging = true)
-        assertEquals(Bedtime.FOREVER, until)
+        assertEquals(ms(at(3, 8)), until)
         val st = eval(night, at(2, 23), OverrideMode.ON, until!!)
         assertEquals(st, Bedtime.needCharger(st) { false })
         assertTrue(st.active)
     }
 
-    @Test fun manualOnOutsideScheduleInChargingModeLastsUntilAChargerChange() {
-        assertEquals(Bedtime.FOREVER, Bedtime.manualOnUntil(night, at(3, 12), whileCharging = true))
+    @Test fun manualOnOutsideScheduleInChargingModeEndsAfterTheNextNight() {
+        assertEquals(ms(at(4, 8)), Bedtime.manualOnUntil(night, at(3, 12), whileCharging = true))
+        assertEquals(Bedtime.FOREVER, Bedtime.manualOnUntil(noSchedule, at(3, 12), whileCharging = true))
     }
 
     @Test fun daytimeAndPausedNightsDontWait() {
@@ -149,7 +150,9 @@ class EvaluateTest {
     @Test fun manualOnStaysWhenTimesChangeDuringAChargingNight() {
         val cfg = night.copy(endMinute = 7 * 60)
         val r = Bedtime.overrideAfterScheduleChange(cfg, OverrideMode.ON, ms(at(3, 8)), at(2, 23), whileCharging = true)
-        assertEquals(OverrideMode.ON to Bedtime.FOREVER, r)
+        assertEquals(OverrideMode.ON to ms(at(3, 7)), r)
+        val off = Bedtime.overrideAfterScheduleChange(cfg, OverrideMode.OFF, Bedtime.FOREVER, at(2, 23), whileCharging = true)
+        assertEquals(OverrideMode.OFF to Bedtime.FOREVER, off)
     }
 
     @Test fun manualOffInChargingModeLastsUntilAChargerTransition() {

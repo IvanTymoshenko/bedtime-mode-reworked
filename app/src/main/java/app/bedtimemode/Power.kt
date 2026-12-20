@@ -16,7 +16,7 @@ import androidx.core.content.ContextCompat
  * phone holds the charge (battery full, smart charging).
  *
  * Plug / unplug is watched only while the option is on. The receiver is registered from code:
- * OnePlus phones don't deliver "unplugged" to a manifest one (found by thebestnom, PR #4). The
+ * OnePlus phones don't deliver "unplugged" to a manifest one. The
  * notification listener keeps the process alive, so it stays registered.
  *
  * A real charger change (not a loose cable) clears a manual "Turn on now" / "Turn off for tonight",
