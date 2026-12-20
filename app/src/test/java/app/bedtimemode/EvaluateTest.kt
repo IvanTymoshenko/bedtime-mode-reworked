@@ -154,6 +154,19 @@ class EvaluateTest {
         assertFalse(Power.inGrace(0, 5))
     }
 
+    @Test fun chargerBroadcastSteps() {
+        assertEquals(Power.Step.PLUG, Power.eventStep(knownPlugged = false, plugged = true))
+        assertEquals(Power.Step.NONE, Power.eventStep(knownPlugged = true, plugged = true))
+        assertEquals(Power.Step.WAIT_UNPLUG, Power.eventStep(knownPlugged = true, plugged = false))
+        assertEquals(Power.Step.NONE, Power.eventStep(knownPlugged = false, plugged = false))
+    }
+
+    @Test fun looseCablePlugBackIsNotARealUnplug() {
+        assertTrue(Power.unplugConfirmed(knownPlugged = true, stillPlugged = false))
+        assertFalse(Power.unplugConfirmed(knownPlugged = true, stillPlugged = true))
+        assertFalse(Power.unplugConfirmed(knownPlugged = false, stillPlugged = false))
+    }
+
     @Test fun interruptedNightIsOneNight() {
         val first = SessionRecord(100, 200, 3, 2, emptyMap(), missing = listOf("0|c|1"))
         val r = Returns.continued(

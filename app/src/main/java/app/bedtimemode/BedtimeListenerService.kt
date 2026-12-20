@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.os.Build
 import android.os.Handler
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -32,12 +33,13 @@ class BedtimeListenerService : NotificationListenerService() {
 
         /**
          * Bring everything in [Prefs.pendingReturnKeys] back now. If the listener isn't connected,
-         * this happens as soon as it reconnects.
+         * this happens as soon as it reconnects. [onBack] runs when they are all back (or the
+         * first release gives up on the ones that never return).
          */
-        fun releasePending(ctx: Context) {
+        fun releasePending(ctx: Context, onBack: (() -> Unit)? = null) {
             val svc = instance
             if (svc != null) {
-                svc.release(attempt = 1)
+                svc.release(attempt = 1, onBack = onBack)
             } else {
                 EventLog.log(ctx, "release: listener not connected, will retry on reconnect")
                 runCatching { requestRebind(component(ctx)) }
@@ -48,7 +50,7 @@ class BedtimeListenerService : NotificationListenerService() {
         fun releaseSystem(ctx: Context) {
             val svc = instance ?: return
             val keys = Prefs(ctx).heldKeys.filter { svc.isSystemSource(History.pkgOf(it)) }
-            svc.resnooze(keys, "system notifications")
+            svc.resnooze(keys, "system notifications", snoozeMs = 1_000)
         }
 
         /** Hold everything currently in the shade (called on session start / resync). */
@@ -65,6 +67,13 @@ class BedtimeListenerService : NotificationListenerService() {
         /** Delay between a release and checking that everything came back. */
         private const val VERIFY_DELAY_MS = 15_000L
         private const val MAX_ATTEMPTS = 3
+
+        /** Short snooze to bring notifications back as fast as the system allows. */
+        private const val RELEASE_SNOOZE_MS = 50L
+
+        /** How often to look for the returned notifications, and how long to keep looking. */
+        private const val RETURN_POLL_MS = 50L
+        private const val RETURN_POLL_MAX_MS = 4_000L
 
         /** See the chat summary case in [onNotificationPosted]. */
         private const val SUMMARY_DELAY_MS = 700L
@@ -247,14 +256,14 @@ class BedtimeListenerService : NotificationListenerService() {
         runCatching { activeNotifications.mapTo(HashSet()) { it.key } }.getOrNull()
 
     /**
-     * Android has no public "unsnooze", but re-snoozing a snoozed notification for ~1 s replaces
-     * its timer, so it returns to the shade almost immediately.
+     * Android has no public "unsnooze", but re-snoozing a snoozed notification for a very short
+     * time replaces its timer, so it returns to the shade right away.
      */
-    private fun resnooze(keys: Collection<String>, what: String) {
+    private fun resnooze(keys: Collection<String>, what: String, snoozeMs: Long = RELEASE_SNOOZE_MS) {
         if (keys.isEmpty()) return
         var ok = 0
         for (k in keys) {
-            runCatching { snoozeNotification(k, 1_000) }.onSuccess { ok++ }
+            runCatching { snoozeNotification(k, snoozeMs) }.onSuccess { ok++ }
                 .onFailure { EventLog.log(this, "release failed for $k: ${it.message}") }
         }
         EventLog.log(this, "released $ok/${keys.size} $what")
@@ -265,28 +274,84 @@ class BedtimeListenerService : NotificationListenerService() {
      * in the shade counts as back (in case its "posted" callback was missed). After
      * [MAX_ATTEMPTS] the rest is given up on: usually its app removed it during the night.
      */
-    private fun release(attempt: Int) {
+    private fun release(attempt: Int, onBack: (() -> Unit)? = null) {
         // A new release replaces an older one's checks (unplugged, plugged in, unplugged again).
         nextCheck?.let(handler::removeCallbacks)
         nextCheck = null
+        returnPoll?.let(handler::removeCallbacks)
+        returnPoll = null
+        if (onBack != null) onReleased = onBack
         val p = Prefs(this)
-        if (p.appliedActive) return // a new session started; they'll come back after that one
+        if (p.appliedActive) { // a new session started; they'll come back after that one
+            onReleased = null
+            return
+        }
         val active = activeKeys() ?: return
         for (k in p.pendingReturnKeys intersect active) Returns.returned(this, p, k)
         val todo = p.pendingReturnKeys
         if (todo.isEmpty()) {
-            if (attempt > 1) EventLog.log(this, "all back after ${attempt - 1} release(s)")
+            finishRelease(attempt)
             return
         }
         if (attempt > MAX_ATTEMPTS) {
+            onReleased = null
             Returns.lost(this, p, todo, runCatching { activeNotifications.toList() }.getOrDefault(emptyList()))
             return
         }
         resnooze(todo, "notifications (attempt $attempt)")
         nextCheck = Runnable { release(attempt + 1) }.also { handler.postDelayed(it, VERIFY_DELAY_MS) }
+        if (attempt == 1) startReturnPoll()
     }
 
     private var nextCheck: Runnable? = null
+    private var returnPoll: Runnable? = null
+    private var onReleased: (() -> Unit)? = null
+
+    /**
+     * The first release returns most notifications within a few tens of ms. Poll for them so the
+     * caller can lift DND right away instead of waiting the full [RETURN_POLL_MAX_MS] fallback.
+     */
+    private fun startReturnPoll() {
+        val startedAt = SystemClock.elapsedRealtime()
+        val poll = object : Runnable {
+            override fun run() {
+                returnPoll = this
+                val p = Prefs(this@BedtimeListenerService)
+                if (p.appliedActive) { cancelReturnPoll(); onReleased = null; return }
+                val active = activeKeys()
+                if (active != null) {
+                    for (k in p.pendingReturnKeys intersect active) Returns.returned(this@BedtimeListenerService, p, k)
+                }
+                if (p.pendingReturnKeys.isEmpty()) {
+                    finishRelease(attempt = 1)
+                    return
+                }
+                if (SystemClock.elapsedRealtime() - startedAt >= RETURN_POLL_MAX_MS) {
+                    returnPoll = null
+                    return
+                }
+                handler.postDelayed(this, RETURN_POLL_MS)
+            }
+        }
+        returnPoll = poll
+        handler.postDelayed(poll, RETURN_POLL_MS)
+    }
+
+    private fun cancelReturnPoll() {
+        returnPoll?.let(handler::removeCallbacks)
+        returnPoll = null
+    }
+
+    /** Everything is back (or we gave up): stop the checks and tell the caller to lift DND. */
+    private fun finishRelease(attempt: Int) {
+        nextCheck?.let(handler::removeCallbacks)
+        nextCheck = null
+        cancelReturnPoll()
+        if (attempt > 1) EventLog.log(this, "all back after ${attempt - 1} release(s)")
+        val cb = onReleased
+        onReleased = null
+        cb?.invoke()
+    }
 
     // ---------- Ending on alarm ----------
 

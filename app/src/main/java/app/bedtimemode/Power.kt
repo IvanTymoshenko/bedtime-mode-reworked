@@ -18,6 +18,9 @@ import androidx.core.content.ContextCompat
  * Plug / unplug is watched only while the option is on. The receiver is registered from code:
  * OnePlus phones don't deliver "unplugged" to a manifest one (found by thebestnom, PR #4). The
  * notification listener keeps the process alive, so it stays registered.
+ *
+ * A real charger change (not a loose cable) clears a manual "Turn on now" / "Turn off for tonight",
+ * so the schedule and the charger decide again, like the original bedtime mode.
  */
 object Power {
     /** A loose cable or a nudge on a wireless charger: only an unplug longer than this counts. */
@@ -25,8 +28,22 @@ object Power {
 
     @Volatile private var lastEventAt = 0L
     private var receiver: BroadcastReceiver? = null
+    /** Last confirmed charger state; null until [watch] starts. */
+    private var knownPlugged: Boolean? = null
     private val main = Handler(Looper.getMainLooper())
     private var wake: PowerManager.WakeLock? = null
+
+    /** What a plug / unplug broadcast means for the last confirmed state. */
+    internal enum class Step { NONE, PLUG, WAIT_UNPLUG }
+
+    internal fun eventStep(knownPlugged: Boolean, plugged: Boolean): Step = when {
+        plugged && !knownPlugged -> Step.PLUG
+        !plugged && knownPlugged -> Step.WAIT_UNPLUG
+        else -> Step.NONE
+    }
+
+    /** An unplug only counts if the phone is still off the charger at the end of the grace time. */
+    internal fun unplugConfirmed(knownPlugged: Boolean, stillPlugged: Boolean) = knownPlugged && !stillPlugged
 
     /**
      * Connected, or (un)plugged less than [GRACE_MS] ago. Right after an event the battery state
@@ -50,12 +67,16 @@ object Power {
         if (!on) {
             receiver?.let { r -> runCatching { app.unregisterReceiver(r) } }
             receiver = null
+            knownPlugged = null
             lastEventAt = 0L
             main.removeCallbacksAndMessages(null)
+            releaseWake()
             return
         }
+        knownPlugged = plugged(app)
         val r = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) = onEvent(app, intent.action == Intent.ACTION_POWER_CONNECTED)
+            override fun onReceive(context: Context, intent: Intent) =
+                onEvent(app, intent.action == Intent.ACTION_POWER_CONNECTED)
         }
         val filter = IntentFilter(Intent.ACTION_POWER_CONNECTED).apply { addAction(Intent.ACTION_POWER_DISCONNECTED) }
         ContextCompat.registerReceiver(app, r, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -65,19 +86,43 @@ object Power {
     private fun onEvent(ctx: Context, plugged: Boolean) {
         lastEventAt = SystemClock.elapsedRealtime()
         main.removeCallbacksAndMessages(null)
-        val st = Bedtime.evaluate(Prefs(ctx))
-        // Daytime, or turned on by hand: the charger changes nothing.
-        if (!st.active || st.manual) return
-        EventLog.log(ctx, if (plugged) "charger connected" else "charger unplugged")
-        if (plugged) {
-            Bedtime.sync(ctx, "charger-connected")
-            return
+        val known = knownPlugged ?: plugged(ctx).also { knownPlugged = it }
+        when (eventStep(known, plugged)) {
+            Step.PLUG -> {
+                knownPlugged = true
+                releaseWake()
+                onChange(ctx, "charger-connected")
+            }
+            Step.WAIT_UNPLUG -> {
+                // Keep the CPU on for the grace time, so bedtime ends on time with the screen off.
+                val lock = wake ?: ctx.getSystemService(PowerManager::class.java)
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bedtime:unplugged")
+                    .apply { setReferenceCounted(false) }.also { wake = it }
+                runCatching { lock.acquire(GRACE_MS + 6_000) }
+                main.postDelayed({
+                    if (!unplugConfirmed(knownPlugged == true, plugged(ctx))) return@postDelayed
+                    knownPlugged = false
+                    releaseWake()
+                    onChange(ctx, "charger-unplugged")
+                }, GRACE_MS + 100)
+            }
+            Step.NONE -> Unit // a loose cable plugged back in, or a repeated broadcast
         }
-        // Keep the CPU on for the grace time, so bedtime ends on time with the screen off.
-        val lock = wake ?: ctx.getSystemService(PowerManager::class.java)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bedtime:unplugged")
-            .apply { setReferenceCounted(false) }.also { wake = it }
-        runCatching { lock.acquire(GRACE_MS + 6_000) }
-        main.postDelayed({ Bedtime.sync(ctx, "charger-unplugged") }, GRACE_MS + 100)
+    }
+
+    /** A real charger change: manual overrides are temporary in this mode, then sync. */
+    private fun onChange(ctx: Context, reason: String) {
+        EventLog.log(ctx, reason.replace('-', ' '))
+        val p = Prefs(ctx)
+        if (p.whileCharging && (p.overrideMode != OverrideMode.NONE || p.overrideUntil != 0L)) {
+            p.clearOverride()
+            EventLog.log(ctx, "manual override cleared by charger")
+        }
+        Bedtime.sync(ctx, reason)
+    }
+
+    private fun releaseWake() {
+        runCatching { wake?.release() }
+        wake = null
     }
 }

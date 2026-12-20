@@ -33,6 +33,13 @@ object Bedtime {
     /** Manual "until you turn it off" marker for [Prefs.overrideUntil]. */
     const val FOREVER = Long.MAX_VALUE
 
+    /** DND stays on while held notifications come back, but never longer than this. */
+    private const val DND_LIFT_MAX_MS = 4_000L
+
+    private val main = Handler(Looper.getMainLooper())
+    private var dndLift: Runnable? = null
+    private var liftToken = 0
+
     fun config(p: Prefs) = ScheduleConfig(p.scheduleEnabled, p.startMinute, p.endMinute, p.days)
 
     private fun zoned(ms: Long): ZonedDateTime = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
@@ -144,6 +151,26 @@ object Bedtime {
         if (evaluate(Prefs(ctx)).active) stopNow(ctx) else startNow(ctx)
     }
 
+    /** Cancels a DND lift still waiting from an earlier session end; a new state supersedes it. */
+    private fun clearDndLift() {
+        dndLift?.let(main::removeCallbacks)
+        dndLift = null
+        liftToken++
+    }
+
+    /**
+     * Unmutes once the held notifications are back in the shade (they return while DND is still
+     * on, so silently). Called by the listener as soon as they are all back, or by the fallback
+     * timer after [DND_LIFT_MAX_MS]. A stale call from an earlier ending is ignored.
+     */
+    @Synchronized
+    private fun liftDnd(app: Context, token: Int) {
+        if (token != liftToken || dndLift == null) return
+        dndLift?.let(main::removeCallbacks)
+        dndLift = null
+        if (!evaluate(Prefs(app)).active) Dnd.apply(app, Dnd.Effects(mute = false, grey = false))
+    }
+
     @Synchronized
     fun sync(ctx: Context, reason: String) {
         val app = ctx.applicationContext
@@ -169,6 +196,7 @@ object Bedtime {
         }
 
         if (st.active) {
+            clearDndLift()
             p.sessionEndsAt = st.endsAt ?: 0L
             if (!p.appliedActive) {
                 Returns.startSession(app, p, now, reason)
@@ -179,12 +207,18 @@ object Bedtime {
             Returns.endSession(app, p, now, reason, waiting = st.waiting)
             p.appliedActive = false
             RepeatCalls.clear(p)
-            // Release held notifications while DND is still on, so they come back silently,
-            // then lift DND a few seconds later.
-            BedtimeListenerService.releasePending(app)
-            Handler(Looper.getMainLooper()).postDelayed({
-                if (!evaluate(Prefs(app)).active) Dnd.apply(app, Dnd.Effects(mute = false, grey = false))
-            }, 4_000)
+            // Release held notifications while DND is still on, so they come back silently, and
+            // lift DND as soon as they are all back (at most DND_LIFT_MAX_MS).
+            clearDndLift()
+            val token = liftToken
+            val fallback = Runnable { liftDnd(app, token) }
+            dndLift = fallback
+            main.postDelayed(fallback, DND_LIFT_MAX_MS)
+            if (p.pendingReturnKeys.isEmpty()) {
+                liftDnd(app, token)
+            } else {
+                BedtimeListenerService.releasePending(app) { liftDnd(app, token) }
+            }
         }
 
         // Also wake up when a repeat call's safety timer runs out, to mute again.

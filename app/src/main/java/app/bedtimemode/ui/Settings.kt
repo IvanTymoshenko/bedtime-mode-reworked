@@ -156,7 +156,7 @@ private fun fromSummary(from: CallsFrom, chosen: Int) = if (from == CallsFrom.CH
 /** The schedule only runs on the charger; turning it on by hand doesn't need it. */
 @Composable
 internal fun WhileChargingRow(s: UiState, p: Prefs, changed: () -> Unit) {
-    SwitchRow("Only while charging", "Unplug to pause, plug in to go on. Turning it on by hand ignores the charger", s.whileCharging) {
+    SwitchRow("Only while charging", "Unplug to pause, plug in to go on. Unplugging or plugging in resets a manual on/off", s.whileCharging) {
         p.whileCharging = it; changed()
     }
 }

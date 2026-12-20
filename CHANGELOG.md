@@ -1,5 +1,10 @@
 # Changelog — Bedtime Mode Reworked
 
+## 1.5.1
+- "Only while charging": unplugging or plugging in now clears a manual "Turn on now" / "Turn off for tonight", so the schedule and the charger decide again. Replugging brings scheduled bedtime back, and a loose cable still doesn't count. Fixes #6, thank you @thebestnom!
+- Fixed: bedtime now ends at the scheduled time even while the phone is still charging
+- Much faster morning return: hidden notifications come back and Do Not Disturb turns off as soon as they are all back (about 0.2 s in testing instead of the fixed 4 s), still silently
+
 ## 1.5.0
 - New: "Only while charging" (Schedule, off by default). Scheduled bedtime runs while the phone is on the charger: unplug for a quick check and everything is back, plug in and bedtime goes on. A loose cable or a nudge on a wireless charger doesn't count, and turning bedtime on by hand ignores the charger. Idea and first version by @thebestnom, thank you!
 - New: "Messages from" (Sound, off by default). Messages from starred contacts, people you choose, or all contacts stay visible during bedtime. SMS and chat apps like WhatsApp; group chats stay hidden. "Sound for these messages" adds one short sound. Requested by @Shakmax-26, thank you!
