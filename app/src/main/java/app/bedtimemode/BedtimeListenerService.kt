@@ -408,6 +408,6 @@ class BedtimeListenerService : NotificationListenerService() {
         if (!p.endOnAlarm || !Bedtime.evaluate(p).let { it.active || it.waiting }) return
         EventLog.log(this, "alarm ringing ($source); ending bedtime")
         // We may be inside Bedtime.sync(); end the session after it finishes.
-        handler.post { Bedtime.stopNow(this) }
+        handler.post { Bedtime.stopForAlarm(this) }
     }
 }

@@ -1,5 +1,11 @@
 # Changelog — Bedtime Mode Reworked
 
+## 1.5.2
+- "Only while charging": bedtime now stays on after the scheduled wake-up time until you unplug the charger, like the original bedtime mode. An alarm still ends it for the rest of that night
+- "Only while charging": a manual "Turn on now" / "Turn off for tonight" lasts until the next real plug or unplug; then the schedule and charger decide again. A loose cable still doesn't count
+- Fixed: "Messages from" could fail on Android 10 (the app supports Android 10+)
+- Includes the faster morning return from 1.5.1: hidden notifications return and Do Not Disturb lifts as soon as they are back
+
 ## 1.5.1
 - "Only while charging": unplugging or plugging in now clears a manual "Turn on now" / "Turn off for tonight", so the schedule and the charger decide again. Replugging brings scheduled bedtime back, and a loose cable still doesn't count. Fixes #6, thank you @thebestnom!
 - Fixed: bedtime now ends at the scheduled time even while the phone is still charging

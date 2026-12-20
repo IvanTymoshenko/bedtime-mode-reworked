@@ -9,5 +9,9 @@
         <receiver
             android:name="app.bedtimemode.DebugNotifyReceiver"
             android:exported="true" />
+        <!-- Debug only: fake a ringing alarm (see DebugAlarmReceiver). -->
+        <receiver
+            android:name="app.bedtimemode.DebugAlarmReceiver"
+            android:exported="true" />
     </application>
 </manifest>
