@@ -2,7 +2,7 @@
 # Build the signed release APK, install it over adb, and pre-grant the special permissions.
 # Usage: scripts/install.sh [--debug] [--play]
 #   (none)          GitHub release build (the owner's real app: don't use for tests)
-#   --debug         GitHub debug build  (…bedtimemode.debug, "Bedtime RW Debug")
+#   --debug         GitHub debug build  (…bedtimemode.debug, "Debug Bedtime RW")
 #   --debug --play  Google Play debug build (com.taadee.bedtimemode.debug)
 set -euo pipefail
 cd "$(dirname "$0")/.."

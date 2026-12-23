@@ -6,7 +6,10 @@ import android.service.notification.StatusBarNotification
 import org.json.JSONObject
 import java.io.File
 
-/** [noCopy]: a group summary or a media player, never worth a morning copy (see [LostCopies]). */
+/**
+ * [noCopy]: a group summary or a media player, never worth a morning copy (see [LostCopies]).
+ * [old]: was already in the shade before bedtime. [quiet]: silent notification (importance below default).
+ */
 data class HeldItem(
     val time: Long,
     val pkg: String,
@@ -14,6 +17,8 @@ data class HeldItem(
     val text: String,
     val key: String = "",
     val noCopy: Boolean = false,
+    val old: Boolean = false,
+    val quiet: Boolean = false,
 )
 
 /**
@@ -36,11 +41,11 @@ object HeldLog {
     }
 
     @Synchronized
-    fun add(ctx: Context, sbn: StatusBarNotification) {
+    fun add(ctx: Context, sbn: StatusBarNotification, old: Boolean, quiet: Boolean) {
         val (_, title, text) = identity(sbn)
         // Group summaries usually have no content of their own; their children are logged.
         if (title.isBlank() && text.isBlank()) return
-        val line = HeldItem(System.currentTimeMillis(), sbn.packageName, title, text, sbn.key, isNoCopy(sbn))
+        val line = HeldItem(System.currentTimeMillis(), sbn.packageName, title, text, sbn.key, isNoCopy(sbn), old, quiet)
             .toJson()
         runCatching { file(ctx).appendText(line + "\n") }
     }
@@ -53,7 +58,10 @@ object HeldLog {
         val items = f.readLines().mapNotNull { l ->
             runCatching {
                 val o = JSONObject(l)
-                HeldItem(o.getLong("t"), o.getString("p"), o.optString("ti"), o.optString("tx"), o.optString("k"), o.optBoolean("nc"))
+                HeldItem(
+                    o.getLong("t"), o.getString("p"), o.optString("ti"), o.optString("tx"), o.optString("k"),
+                    o.optBoolean("nc"), o.optBoolean("o"), o.optBoolean("q"),
+                )
             }.getOrNull()
         }.filter { it.time >= cutoff }
         val kept = items.takeLast(MAX)
@@ -64,7 +72,11 @@ object HeldLog {
     }
 
     private fun HeldItem.toJson() = JSONObject().put("t", time).put("p", pkg).put("k", key).put("ti", title).put("tx", text)
-        .apply { if (noCopy) put("nc", true) }.toString()
+        .apply {
+            if (noCopy) put("nc", true)
+            if (old) put("o", true)
+            if (quiet) put("q", true)
+        }.toString()
 
     /**
      * Group summaries repeat the messages under them (a copy of both = duplicates), and media

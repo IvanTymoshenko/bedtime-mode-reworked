@@ -1,5 +1,11 @@
 # Changelog — Bedtime Mode Reworked
 
+## 1.5.4
+- Fixed: media volume could not be changed during bedtime on ColorOS / OxygenOS ("turn off Silence media when Do Not Disturb is on"). Media is no longer muted by bedtime
+- Fewer copies in the morning: no copy for notifications that were already there before bedtime, or for silent ones (weather, news cards)
+- Morning check for notifications that didn't come back now finishes within a minute, even when the phone is asleep (it could take half an hour)
+- More detail in the diagnostic log: late alarms, Do Not Disturb changes, why a notification stayed visible, and how many notifications each app has now
+
 ## 1.5.3
 - Fixed: after a manual "Turn on now" / "Turn off for tonight" with "Only while charging" on, switching that option off could keep bedtime stuck on or off. Switching "Only while charging" on or off now clears a manual on/off
 - "Only while charging": "Turn on now" ends at the latest after the next night again, so forgetting it on can't hide notifications for days. A real plug or unplug still clears it earlier

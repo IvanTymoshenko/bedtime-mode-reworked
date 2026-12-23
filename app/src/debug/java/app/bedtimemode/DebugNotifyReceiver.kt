@@ -15,6 +15,7 @@ import android.content.Intent
  *   adb shell am broadcast -n <pkg>/app.bedtimemode.DebugNotifyReceiver --es tag a --es title T --es text X
  *   (--es sender Name: a chat message from that person, --es chat Title: in a group chat)
  *   (--ez summary true: post as a group summary; --ez cancel true: cancel the one with that tag)
+ *   (--ez quiet true: on a silent channel, to test "no copy for silent notifications")
  */
 class DebugNotifyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -24,9 +25,11 @@ class DebugNotifyReceiver : BroadcastReceiver() {
             nm.cancel(tag, 1)
             return
         }
-        val ch = BedtimeListenerService.DEBUG_TEST_CHANNEL
+        val quiet = intent.getBooleanExtra("quiet", false)
+        val ch = BedtimeListenerService.DEBUG_TEST_CHANNEL + if (quiet) "_quiet" else ""
         if (nm.getNotificationChannel(ch) == null) {
-            nm.createNotificationChannel(NotificationChannel(ch, "Debug test messages", NotificationManager.IMPORTANCE_DEFAULT))
+            val importance = if (quiet) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_DEFAULT
+            nm.createNotificationChannel(NotificationChannel(ch, "Debug test messages" + if (quiet) " (silent)" else "", importance))
         }
         val open = PendingIntent.getActivity(context, 7, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(context, ch)

@@ -39,13 +39,16 @@ object Alarms {
         val am = ctx.getSystemService(AlarmManager::class.java)
         val pi = pending(ctx)
         am.cancel(pi)
+        val p = Prefs(ctx)
         if (at == null) {
+            p.alarmDueAt = 0L
             Log.i(TAG, "alarm: none scheduled")
             return
         }
         val now = System.currentTimeMillis()
         val target = at + 500 // just past the boundary
         val remaining = target - now
+        p.alarmDueAt = target
         when {
             // setAlarmClock needs the exact-alarm permission (asked for in the Play build).
             remaining <= 90_000 && canExact(ctx) -> {

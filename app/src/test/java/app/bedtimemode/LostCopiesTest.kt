@@ -6,8 +6,15 @@ import org.junit.Test
 
 /** Last night's real case (2026-12-08): 12 not back, only 2 deserved a copy. */
 class LostCopiesTest {
-    private fun item(pkg: String, at: Long, title: String = "t$at", text: String = "x", noCopy: Boolean = false) =
-        HeldItem(at, pkg, title, text, "0|$pkg|$at", noCopy)
+    private fun item(
+        pkg: String,
+        at: Long,
+        title: String = "t$at",
+        text: String = "x",
+        noCopy: Boolean = false,
+        old: Boolean = false,
+        quiet: Boolean = false,
+    ) = HeldItem(at, pkg, title, text, "0|$pkg|$at", noCopy, old, quiet)
 
     private fun skips(items: List<HeldItem>, opened: Map<String, Long>?, shown: Set<Triple<String, String, String>> = emptySet()) =
         LostCopies.plan(items, opened, shown).map { it.second }
@@ -36,5 +43,15 @@ class LostCopiesTest {
     @Test fun alreadyBackUnderAnotherKey() {
         val a = item("gm", 1, "Simkl", "Hi")
         assertEquals(listOf(Skip.BACK), skips(listOf(a), emptyMap(), setOf(Triple("gm", "Simkl", "Hi"))))
+    }
+
+    @Test fun oldOnesNeverCopied() {
+        val r = skips(listOf(item("gm", 1, old = true), item("gm", 2)), emptyMap())
+        assertEquals(listOf(Skip.OLD, null), r)
+    }
+
+    @Test fun silentOnesNeverCopied() {
+        val r = skips(listOf(item("weather", 1, quiet = true), item("gm", 2)), emptyMap())
+        assertEquals(listOf(Skip.QUIET, null), r)
     }
 }

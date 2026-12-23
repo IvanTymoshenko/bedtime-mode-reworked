@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Apps also clear notifications the user has already read (opened the app during bedtime), and
  * group summaries / media players disappear on their own: those get no copy (see [plan]).
+ * Notifications that were already there before bedtime or were silent get no copy either.
  */
 object LostCopies {
     private const val CHANNEL = "lost_copies"
@@ -35,15 +36,17 @@ object LostCopies {
     /** Why a not-back notification gets no copy; null = post one. */
     enum class Skip(val why: String) {
         SUMMARY_OR_MEDIA("group summary or media"),
+        OLD("was there before bedtime"),
+        QUIET("silent notification"),
         OPENED("app opened after it was hidden"),
         BACK("same one is back in the shade"),
         DUPLICATE("same title and text as another copy"),
     }
 
     /**
-     * Decides which lost notifications deserve a copy. [opened] = when each app was last opened
-     * (null without usage access: then that check is skipped). [shown] = (pkg, title, text) of
-     * what is in the shade now.
+     * Decides which lost notifications deserve a copy, skipping old and silent ones too.
+     * [opened] = when each app was last opened (null without usage access: then that check is
+     * skipped). [shown] = (pkg, title, text) of what is in the shade now.
      */
     internal fun plan(
         items: List<HeldItem>,
@@ -55,6 +58,8 @@ object LostCopies {
             val id = Triple(item.pkg, item.title, item.text)
             item to when {
                 item.noCopy -> Skip.SUMMARY_OR_MEDIA
+                item.old -> Skip.OLD
+                item.quiet -> Skip.QUIET
                 opened != null && (opened[item.pkg] ?: 0L) > item.time -> Skip.OPENED
                 id in shown -> Skip.BACK
                 !seen.add(id) -> Skip.DUPLICATE
@@ -97,7 +102,7 @@ object LostCopies {
                 .apply { if (tap != null) setContentIntent(tap) }
                 .build()
             runCatching { nm.notify(item.key, ID, n) }
-                .onSuccess { posted++ }
+                .onSuccess { posted++; EventLog.log(ctx, "copy posted for ${item.key}") }
                 .onFailure { Log.w(TAG, "copy failed for ${item.key}", it) }
         }
         keys.forEach(::forget)

@@ -1,5 +1,7 @@
 package app.bedtimemode
 
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.service.notification.StatusBarNotification
 
@@ -28,14 +30,23 @@ object Returns {
     }
 
     /** Called after a successful snooze. Re-holding the same key (an update) counts once. */
-    fun held(ctx: Context, p: Prefs, sbn: StatusBarNotification, snoozeMs: Long) {
+    fun held(ctx: Context, p: Prefs, sbn: StatusBarNotification, snoozeMs: Long, importance: Int?) {
         val keys = p.heldKeys
         if (sbn.key in keys) return
         p.heldKeys = keys + sbn.key
         // Hidden again after a charger break: it's already in the log.
-        if (sbn.key !in p.nightKeys || sbn.postTime >= p.sessionStartedAt) HeldLog.add(ctx, sbn)
+        val old = sbn.postTime < p.nightStartedAt
+        // Silent for the user (below default importance): no sound, no pop-up.
+        val quiet = importance != null && importance < NotificationManager.IMPORTANCE_DEFAULT
+        if (sbn.key !in p.nightKeys || sbn.postTime >= p.sessionStartedAt) HeldLog.add(ctx, sbn, old, quiet)
         LostCopies.remember(sbn)
-        EventLog.log(ctx, "held ${sbn.key} for ${snoozeMs / 1000}s")
+        val details = listOfNotNull(
+            "channel ${sbn.notification.channelId}",
+            importance?.let { "importance $it" },
+            "old".takeIf { old },
+            "summary".takeIf { sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0 },
+        ).joinToString(", ")
+        EventLog.log(ctx, "held ${sbn.key} for ${snoozeMs / 1000}s ($details)")
     }
 
     /**

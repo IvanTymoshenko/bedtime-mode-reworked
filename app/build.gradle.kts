@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.ivantymoshenko.bedtimemode"
         minSdk = 29
         targetSdk = 36
-        versionCode = 16
-        versionName = "1.5.3"
+        versionCode = 17
+        versionName = "1.5.4"
         // GitHub repo used for in-app update checks (owner/name).
         buildConfigField("String", "GITHUB_REPO", "\"IvanTymoshenko/bedtime-mode-reworked\"")
     }
@@ -61,7 +61,7 @@ android {
     }
 
     buildTypes {
-        // Test builds install as a separate app ("Bedtime RW Debug") so the real one and its
+        // Test builds install as a separate app ("Debug Bedtime RW") so the real one and its
         // settings are never touched.
         debug {
             applicationIdSuffix = ".debug"

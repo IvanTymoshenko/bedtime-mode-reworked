@@ -179,6 +179,11 @@ class Prefs(context: Context) {
         get() = sp.getLong("night_ends_at", 0L)
         set(v) = sp.edit { putLong("night_ends_at", v) }
 
+    /** The moment [Alarms.schedule] is waking up for (0 = none), to log a wake-up that came after it. */
+    var alarmDueAt: Long
+        get() = sp.getLong("alarm_due_at", 0L)
+        set(v) = sp.edit { putLong("alarm_due_at", v) }
+
     /** Everything hidden so far tonight, before the current session. */
     var nightKeys: Set<String>
         get() = sp.getStringSet("night_keys", emptySet())!!.toSet()

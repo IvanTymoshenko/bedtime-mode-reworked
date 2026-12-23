@@ -36,6 +36,9 @@ object Diagnostics {
             appendLine("== Permissions ==")
             appendLine("listener=${setup.listener} dnd=${setup.dnd} exactAlarm=${setup.exactAlarm} battery=${setup.battery} notifications=${setup.postNotifications} usageAccess=${setup.usageAccess} fullScreenCalls=${setup.fullScreenCalls}")
             appendLine()
+            appendLine("== Notifications now (count per app) ==")
+            appendLine(BedtimeListenerService.shadeSummary() ?: "listener not connected")
+            appendLine()
             appendLine("== Last nights ==")
             for (r in History.read(p).take(14)) {
                 append("${Format.logDayTime(r.start)} -> ${Format.logDayTime(r.end)}: ${r.held} hidden, ${r.returned} back")

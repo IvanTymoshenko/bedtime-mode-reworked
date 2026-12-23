@@ -6,7 +6,13 @@ import android.content.Intent
 
 /** Wake-ups from [Alarms]: re-evaluate and apply the current state. */
 class AlarmReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Bedtime.sync(context, "alarm")
+    override fun onReceive(context: Context, intent: Intent) {
+        // Phones that delay alarms make bedtime start or end late: leave a trace in the diary.
+        val due = Prefs(context).alarmDueAt
+        val late = System.currentTimeMillis() - due
+        if (due != 0L && late > 5_000) EventLog.log(context, "alarm fired ${late / 1000}s late")
+        Bedtime.sync(context, "alarm")
+    }
 }
 
 /** Boot, app update, clock and time zone changes. */

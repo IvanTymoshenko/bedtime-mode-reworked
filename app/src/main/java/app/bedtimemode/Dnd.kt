@@ -112,6 +112,9 @@ object Dnd {
             e.mute -> ZenPolicy.Builder()
                 .disallowAllSounds()
                 .allowAlarms(true)
+                // Media stays allowed, otherwise ColorOS locks the media volume slider during bedtime
+                // ("To adjust the volume, turn off Silence media when Do Not Disturb is on").
+                .allowMedia(true)
                 // ColorOS ignores this and uses the phone's own DND call settings; stock Android
                 // honours it. RepeatCalls rings the rest through itself (chosen contacts, other apps).
                 .allowCalls(
@@ -158,6 +161,9 @@ private class ZenRule(
 ) {
     /** What the rule was last built with, so [apply] only rebuilds it on change. */
     private var lastBuilt: Dnd.Effects? = null
+
+    /** Last state sent, so the diary gets one line per change, not one per sync. */
+    private var lastOn: Boolean? = null
 
     fun invalidate() {
         lastBuilt = null
@@ -207,14 +213,18 @@ private class ZenRule(
             if (lastBuilt != want) {
                 nm.updateAutomaticZenRule(ruleId, Dnd.buildRule(ctx, name(ctx), path, want))
                 lastBuilt = want
-                Log.i(TAG, "dnd: $path rule rebuilt $want")
+                EventLog.log(ctx, "dnd: $path rule rebuilt (mute=${want.mute} grey=${want.grey})")
             }
             val state = if (e.on) Condition.STATE_TRUE else Condition.STATE_FALSE
             if (overrideUser && e.on) {
                 nm.setAutomaticZenRuleState(ruleId, Condition(Dnd.conditionUri(ctx, path), "Off", Condition.STATE_FALSE))
             }
             nm.setAutomaticZenRuleState(ruleId, Condition(Dnd.conditionUri(ctx, path), if (e.on) summary else "Off", state))
-            Log.i(TAG, "dnd: $path rule -> ${if (e.on) "ON" else "OFF"}")
+            if (lastOn != e.on) {
+                // After a restart the first "off" is only a repeat of what the rule already is.
+                if (e.on || lastOn != null) EventLog.log(ctx, "dnd: $path rule ${if (e.on) "on (mute=${e.mute} grey=${e.grey})" else "off"}")
+                lastOn = e.on
+            }
         }.onFailure { Log.w(TAG, "dnd: apply $path failed", it) }
     }
 }

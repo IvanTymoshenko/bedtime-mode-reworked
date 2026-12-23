@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.os.Build
 import android.os.Handler
+import android.os.PowerManager
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -28,6 +29,9 @@ class BedtimeListenerService : NotificationListenerService() {
         private var instance: BedtimeListenerService? = null
 
         val isConnected get() = instance != null
+
+        /** See [shadeSummary]; null while the listener isn't connected. */
+        fun shadeSummary(): String? = instance?.shadeSummary()
 
         fun component(ctx: Context) = ComponentName(ctx, BedtimeListenerService::class.java)
 
@@ -80,9 +84,17 @@ class BedtimeListenerService : NotificationListenerService() {
 
         /** Channel of debug-only test notifications (see DebugNotifyReceiver). */
         const val DEBUG_TEST_CHANNEL = "debug_test"
+
+        /** 3 checks of 15 s plus margin; the timeout releases it if anything goes wrong. */
+        private const val RELEASE_AWAKE_MS = 60_000L
     }
 
     private val handler by lazy { Handler(mainLooper) }
+
+    private val releaseLock by lazy {
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bedtime:release")
+            .apply { setReferenceCounted(false) }
+    }
 
     // ---------- Lifecycle ----------
 
@@ -128,6 +140,7 @@ class BedtimeListenerService : NotificationListenerService() {
     override fun onDestroy() {
         if (instance === this) instance = null
         handler.removeCallbacksAndMessages(null)
+        releaseWakeLock()
         runCatching { getSystemService(AudioManager::class.java).unregisterAudioPlaybackCallback(playbackCallback) }
         stopModeListener()
         super.onDestroy()
@@ -135,6 +148,7 @@ class BedtimeListenerService : NotificationListenerService() {
 
     /** Do Not Disturb went off ("all" = nothing filtered): ColorOS also drops our grey modes. */
     override fun onInterruptionFilterChanged(interruptionFilter: Int) {
+        EventLog.log(this, "do not disturb ${if (interruptionFilter == INTERRUPTION_FILTER_ALL) "off" else "on"} (filter $interruptionFilter)")
         if (interruptionFilter == INTERRUPTION_FILTER_ALL) {
             // Let the system finish switching modes off first.
             handler.postDelayed({ Dnd.onDndTurnedOff(this) }, 500)
@@ -145,7 +159,7 @@ class BedtimeListenerService : NotificationListenerService() {
 
     /** Debug builds: our own test notifications (DebugNotifyReceiver) are treated like any app's. */
     private fun isOwn(sbn: StatusBarNotification) =
-        sbn.packageName == packageName && !(BuildConfig.DEBUG && sbn.notification.channelId == DEBUG_TEST_CHANNEL)
+        sbn.packageName == packageName && !(BuildConfig.DEBUG && sbn.notification.channelId.orEmpty().startsWith(DEBUG_TEST_CHANNEL))
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (isOwn(sbn)) return
@@ -206,19 +220,30 @@ class BedtimeListenerService : NotificationListenerService() {
         if (any) StatusNotification.update(this, st, p)
     }
 
-    private fun shouldHold(sbn: StatusBarNotification, p: Prefs): Boolean {
+    /** Why a notification stays visible during bedtime; null = hide it. */
+    private fun keepReason(sbn: StatusBarNotification, p: Prefs): String? {
         val n = sbn.notification
         return when {
-            isOwn(sbn) -> false
-            sbn.packageName in p.allowedPackages -> false
-            !p.hideSystem && isSystemSource(sbn.packageName) -> false
-            sbn.isOngoing -> false
-            n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0 -> false
-            n.category == Notification.CATEGORY_CALL -> false
-            n.category == Notification.CATEGORY_ALARM -> false
-            Messages.allowed(this, p, sbn) -> false
-            else -> true
+            isOwn(sbn) -> "own"
+            sbn.packageName in p.allowedPackages -> "allowed app"
+            !p.hideSystem && isSystemSource(sbn.packageName) -> "system notification"
+            sbn.isOngoing -> "ongoing"
+            n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0 -> "ongoing"
+            n.category == Notification.CATEGORY_CALL -> "call"
+            n.category == Notification.CATEGORY_ALARM -> "alarm"
+            Messages.allowed(this, p, sbn) -> "message from an allowed contact"
+            else -> null
         }
+    }
+
+    /** Keys already in the diary as "not hidden", so an app's updates don't repeat the line. */
+    private val keptLogged = HashSet<String>()
+
+    private fun logKept(sbn: StatusBarNotification, reason: String) {
+        // Our own and ongoing ones (music, navigation, downloads) are never hidden: not worth a line.
+        if (reason == "own" || reason == "ongoing") return
+        if (keptLogged.size > 500) keptLogged.clear()
+        if (keptLogged.add(sbn.key)) EventLog.log(this, "not hidden ${sbn.key}: $reason")
     }
 
     private val systemCache = HashMap<String, Boolean>()
@@ -240,14 +265,33 @@ class BedtimeListenerService : NotificationListenerService() {
 
     /** @return true if the notification was snoozed. */
     private fun hold(sbn: StatusBarNotification, endsAt: Long, p: Prefs): Boolean {
-        if (!shouldHold(sbn, p)) return false
+        keepReason(sbn, p)?.let { logKept(sbn, it); return false }
         val remaining = endsAt - System.currentTimeMillis()
         if (remaining < 5_000) return false
         val duration = minOf(remaining, maxSnoozeMs)
+        val importance = importance(sbn.key)
         return runCatching { snoozeNotification(sbn.key, duration) }
-            .onSuccess { Returns.held(this, p, sbn, duration) }
+            .onSuccess { Returns.held(this, p, sbn, duration, importance) }
             .onFailure { EventLog.log(this, "snooze failed for ${sbn.key}: ${it.message}") }
             .isSuccess
+    }
+
+    /** How loud the user's settings make it (NotificationManager.IMPORTANCE_*); null = unknown. */
+    private fun importance(key: String): Int? = runCatching {
+        val r = NotificationListenerService.Ranking()
+        if (currentRanking.getRanking(key, r)) r.importance else null
+    }.getOrNull()
+
+    /**
+     * For the diagnostic log: what is in the shade and what is hidden right now, per app.
+     * Whether the hidden list also has other apps' snoozes differs between Android versions.
+     */
+    private fun shadeSummary(): String {
+        fun count(list: Array<StatusBarNotification>?) = list.orEmpty().groupingBy { it.packageName }.eachCount()
+            .entries.sortedByDescending { it.value }.joinToString(" ") { "${it.key}=${it.value}" }.ifEmpty { "-" }
+        val shown = runCatching { count(activeNotifications) }.getOrDefault("?")
+        val hidden = runCatching { count(snoozedNotifications) }.getOrDefault("?")
+        return "shown: $shown\nhidden (snoozed): $hidden"
     }
 
     // ---------- Bringing them back ----------
@@ -283,6 +327,7 @@ class BedtimeListenerService : NotificationListenerService() {
         if (onBack != null) onReleased = onBack
         val p = Prefs(this)
         if (p.appliedActive) { // a new session started; they'll come back after that one
+            releaseWakeLock()
             onReleased = null
             return
         }
@@ -296,8 +341,10 @@ class BedtimeListenerService : NotificationListenerService() {
         if (attempt > MAX_ATTEMPTS) {
             onReleased = null
             Returns.lost(this, p, todo, runCatching { activeNotifications.toList() }.getOrDefault(emptyList()))
+            releaseWakeLock()
             return
         }
+        if (attempt == 1) runCatching { releaseLock.acquire(RELEASE_AWAKE_MS) }
         resnooze(todo, "notifications (attempt $attempt)")
         nextCheck = Runnable { release(attempt + 1) }.also { handler.postDelayed(it, VERIFY_DELAY_MS) }
         if (attempt == 1) startReturnPoll()
@@ -342,11 +389,16 @@ class BedtimeListenerService : NotificationListenerService() {
         returnPoll = null
     }
 
+    private fun releaseWakeLock() {
+        runCatching { if (releaseLock.isHeld) releaseLock.release() }
+    }
+
     /** Everything is back (or we gave up): stop the checks and tell the caller to lift DND. */
     private fun finishRelease(attempt: Int) {
         nextCheck?.let(handler::removeCallbacks)
         nextCheck = null
         cancelReturnPoll()
+        releaseWakeLock()
         if (attempt > 1) EventLog.log(this, "all back after ${attempt - 1} release(s)")
         val cb = onReleased
         onReleased = null
